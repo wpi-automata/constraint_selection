@@ -9,16 +9,24 @@ from tqdm import tqdm
 
 # Define simulation parameters
 dt = 0.1  # Time step
-T = 3000  # Number of steps
+T = 30  # Number of steps
 x_traj = []  # Store trajectory
 u_traj = []  # Store controls
 
 # Initial state (truth)
-x_true = np.array([-1.5, -1.5])  # Start position
-goal = np.array([2.0, 2.0])  # Goal position
+x_true = np.array([0, -4.0])  # Start position
+goal1 = np.array([2.0, 2.0])  # Goal position
+goal2 = np.array([-2.0, 2.0])
 
-obstacle = np.array([1.0, 1.0])  # Obstacle position
+x_traj.append(x_true)
+
+obstacle = np.array([0.0, 0.0])  # Obstacle position
 safe_radius = 0.5  # Safety radius around the obstacle
+
+data = {}
+data["V1"] = []
+data["V2"] = []
+data["CBF"] = []
 
 dynamics = SimpleDynamics()
 
@@ -34,10 +42,14 @@ for t in tqdm(range(T), desc="Simulating", unit="step"):
     delta = cp.Variable()
 
     # Compute CLF components based on belief (x_estimated)
-    V = clf(x_estimated, goal)
-    L_f_V = 2 * (x_estimated - goal) @ dynamics.f(x_estimated)
-    L_g_V = 2 * (x_estimated - goal) @ dynamics.g(x_estimated)
+    V1 = clf(x_estimated, goal1)
+    L_f_V1 = 2 * (x_estimated - goal1) @ dynamics.f(x_estimated)
+    L_g_V1 = 2 * (x_estimated - goal1) @ dynamics.g(x_estimated)
     gamma = 1.0  # CLF gain
+
+    V2 = clf(x_estimated, goal2)
+    L_f_V2 = 2 * (x_estimated - goal2) @ dynamics.f(x_estimated)
+    L_g_V2 = 2 * (x_estimated - goal2) @ dynamics.g(x_estimated)
 
     # Compute CBF components based on belief (x_estimated)
     h = cbf(x_estimated, obstacle, safe_radius)
@@ -47,8 +59,9 @@ for t in tqdm(range(T), desc="Simulating", unit="step"):
 
     # Constraints
     constraints = [
-        L_f_V + L_g_V @ u + gamma * V <= delta,  # CLF constraint (relaxed)
-        L_f_h + L_g_h @ u + alpha * h >= 0,  # CBF constraint (strict)
+        L_f_V1 + L_g_V1 @ u + gamma * V1 <= delta,  # CLF1 constraint 
+        L_f_V2 + L_g_V2 @ u + gamma * V2 <= delta,  # CLF2 constraint 
+        L_f_h + L_g_h @ u + alpha * h >= 0,  # CBF constraint 
         cp.norm(u, "inf") <= 1.0  # Control limit
     ]
 
@@ -67,23 +80,40 @@ for t in tqdm(range(T), desc="Simulating", unit="step"):
     # Store for plotting
     x_traj.append(x_true.copy())
     u_traj.append(u_opt)
+    data["V1"].append(V1)
+    data["V2"].append(V2)
+    data["CBF"].append(h)
 
 # Convert to numpy arrays
 x_traj = np.array(x_traj)
 
-# Plot trajectory
-plt.figure(figsize=(6, 6))
-plt.plot(x_traj[:, 0], x_traj[:, 1], "b-", label="Trajectory (True state)")
-plt.scatter(goal[0], goal[1], c="g", marker="*", s=200, label="Goal")
-plt.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
-circle = plt.Circle(obstacle, safe_radius, color="r", fill=False, linestyle="--")
-plt.gca().add_patch(circle)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 6))  # 1 row, 2 columns
 
-plt.xlim(-2, 3)
-plt.ylim(-2, 3)
-plt.xlabel("x")
-plt.ylabel("y")
-plt.title("CLF-CBF QP-Controlled Trajectory (Belief-based)")
-plt.legend()
-plt.grid()
+# --- Subplot 1: trajectory ---
+ax1.plot(x_traj[:, 0], x_traj[:, 1], "b--", label="Trajectory (True state)")
+ax1.scatter(goal1[0], goal1[1], c="g", marker="*", s=200, label="Goal 1")
+ax1.scatter(goal2[0], goal2[1], c="g", marker="*", s=200, label="Goal 2")
+ax1.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
+
+circle = plt.Circle(obstacle, safe_radius, color="r", fill=False, linestyle="--")
+ax1.add_patch(circle)
+ax1.set_xlabel("x")
+ax1.set_ylabel("y")
+ax1.set_title("CLF-CBF QP-Controlled Trajectory (Belief-based)")
+ax1.legend()
+ax1.grid()
+
+# --- Subplot 2: values over time ---
+time = np.arange(T)
+ax2.plot(time, data["V1"], marker="o", label="V1")
+ax2.plot(time, data["V2"], marker="o", label="V2")
+ax2.plot(time, data["CBF"], marker="o", label="CBF")
+
+ax2.set_xlabel("Time step")
+ax2.set_ylabel("Value")
+ax2.set_title("V1, V2, and CBF vs Time")
+ax2.legend()
+ax2.grid()
+
+plt.tight_layout()
 plt.show()
