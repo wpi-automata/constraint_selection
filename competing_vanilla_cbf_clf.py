@@ -8,8 +8,8 @@ from sensor import ubiased_noisy_sensor as sensor
 from tqdm import tqdm
 
 # Define simulation parameters
-dt = 0.1  # Time step
-N = 300  # Total iterations
+dt = 0.001  # Time step
+N = 3000  # Total iterations
 x_traj = []  # Store trajectory
 u_traj = []  # Store controls
 v_x_list = []
@@ -17,8 +17,8 @@ v_y_list = []
 u_opt = np.array([0.0, 0.0])
 
 # Initial state (truth)
-x_true = np.array([0, -4.0])  # Start position
-goal1 = np.array([2.0, 2.0])  # Goal position
+x_true = np.array([0, -14.0])  # Start position
+goal1 = np.array([0.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
 x_traj.append(x_true)
 
@@ -33,7 +33,7 @@ data["CBF"] = []
 CLFs = [1, 2]
 current_clf = 1
 
-goal_switches = [(current_clf, x_true)] # Stores switching location and selected goal. Sim starts with goal 1 at initial location.
+goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration where goal was switched. Sim starts with goal 1 at initial location.
 
 # Thresholds
 speed_threshold = 0.005 # empirically determined
@@ -67,7 +67,7 @@ for k in tqdm(range(N), desc="Simulating"):
         elif current_clf == CLFs[1]:
             current_clf = CLFs[0]
 
-        goal_switches.append((current_clf, x_estimated))
+        goal_switches.append((current_clf, k))
         
         print(f"Switching to CLF {current_clf} t = {t} and x = {x_estimated}")
 
@@ -132,12 +132,13 @@ for k in tqdm(range(N), desc="Simulating"):
 x_traj = np.array(x_traj)
 
 fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 6))  # 1 row, 3 columns
+goal_colors = {1: "orange", 2: "violet"}
 
 # --- Subplot 1: trajectory ---
 
 # Plot goals
 goals = [goal1, goal2]
-plt.rcParams["axes.prop_cycle"] = plt.cycler(color=["orange", "violet"])
+plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
 colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]  # default color cycle
 
 for i, goal in enumerate(goals, start=1):
@@ -147,20 +148,51 @@ for i, goal in enumerate(goals, start=1):
     # Circle + number
     circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
     ax1.add_patch(circle)
-    ax1.text(gx, gy, str(i), color=color, fontsize=12,
+    ax1.text(gx, gy, str(i), color="black", fontsize=10,
              ha="center", va="center", weight="bold")
 
 # Plot direction
 x = x_traj[:, 0]
 y = x_traj[:, 1]
 
-x_diff = np.diff(x)
-y_diff = np.diff(y)
+# x_diff = np.diff(x)
+# y_diff = np.diff(y)
 
-x_quiver = x[:-1]
-y_quiver = y[:-1]
+# x_quiver = x[:-1]
+# y_quiver = y[:-1]
 
-ax1.quiver(x_quiver, y_quiver, x_diff, y_diff, angles='xy', scale_units='xy', scale=1, color='blue', label='Trajectory')
+# ax1.quiver(x_quiver, y_quiver, x_diff, y_diff, angles='xy', scale_units='xy', scale=1, color='blue', label='Trajectory')
+
+# Plot quiver trajectory colored by goal pursued
+for i, (goal_id, start_idx) in enumerate (goal_switches):
+    color = goal_colors.get(goal_id)
+    
+    # Determine range for this goal segment
+    # end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(x) - 1
+
+    # If this is not the last goal segment of the trajectory, select idx of next segment as the end for this one
+    if i + 1 < len(goal_switches): 
+        end_idx = goal_switches[i+1][1]
+    else:
+        end_idx = len(x) - 1
+
+    # Extract segment
+    x_seg = x[start_idx:end_idx + 1]
+    y_seg = y[start_idx:end_idx + 1]
+
+    # Direction vectors for arrows
+    x_diff = np.diff(x_seg)
+    y_diff = np.diff(y_seg)
+
+    x_quiver = x_seg[:-1]
+    y_quiver = y_seg[:-1]
+
+    ax1.quiver(x_quiver, y_quiver, x_diff, y_diff, angles='xy', scale_units='xy', scale=1, color=color, label='Trajectory')
+
+# --- Clean legend to remove duplicates ---
+handles, labels = ax1.get_legend_handles_labels()
+unique = dict(zip(labels, handles))
+ax1.legend(unique.values(), unique.keys())
 
 # Plot safety information
 ax1.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
