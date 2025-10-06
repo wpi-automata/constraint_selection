@@ -12,12 +12,13 @@ dt = 0.1  # Time step
 T = 30  # Number of steps
 x_traj = []  # Store trajectory
 u_traj = []  # Store controls
+v_x_list = []
+v_y_list = []
 
 # Initial state (truth)
 x_true = np.array([0, -4.0])  # Start position
 goal1 = np.array([2.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
-
 x_traj.append(x_true)
 
 obstacle = np.array([0.0, 0.0])  # Obstacle position
@@ -27,6 +28,8 @@ data = {}
 data["V1"] = []
 data["V2"] = []
 data["CBF"] = []
+
+speed_threshold = 0.005 # empirically determined
 
 dynamics = SimpleDynamics()
 
@@ -75,6 +78,18 @@ for t in tqdm(range(T), desc="Simulating", unit="step"):
 
     # Apply control to the true state (x_true)
     u_opt = np.array(u.value).flatten()
+
+    # Asses speed for switching logic
+    x_dot = (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
+    v_x = x_dot[0]
+    v_y = x_dot[1]
+
+    if np.sqrt(v_x**2 + v_y**2) <= speed_threshold:
+        print(f"Switching detected at t = {t}")
+
+    v_x_list.append(x_dot[0])
+    v_y_list.append(x_dot[1])
+    
     x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
 
     # Store for plotting
@@ -87,7 +102,7 @@ for t in tqdm(range(T), desc="Simulating", unit="step"):
 # Convert to numpy arrays
 x_traj = np.array(x_traj)
 
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 6))  # 1 row, 2 columns
+fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 6))  # 1 row, 3 columns
 
 # --- Subplot 1: trajectory ---
 ax1.plot(x_traj[:, 0], x_traj[:, 1], "b--", label="Trajectory (True state)")
@@ -115,5 +130,21 @@ ax2.set_title("V1, V2, and CBF vs Time")
 ax2.legend()
 ax2.grid()
 
+# --- Subplot 3: v_x, v_y, and 2-norm ---
+v_x = np.array(v_x_list)
+v_y = np.array(v_y_list)
+v_norm = np.sqrt(v_x**2 + v_y**2)
+
+ax3.plot(time, v_x, label="v_x", marker="o")
+ax3.plot(time, v_y, label="v_y", marker="o")
+ax3.plot(time, v_norm, label="‖v‖₂", linestyle="--", linewidth=2)
+
+ax3.set_xlabel("Time step")
+ax3.set_ylabel("Velocity")
+ax3.set_title("Velocity Components and 2-Norm")
+ax3.legend()
+ax3.grid()
+
 plt.tight_layout()
 plt.show()
+
