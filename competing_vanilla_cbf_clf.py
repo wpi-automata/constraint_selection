@@ -6,18 +6,21 @@ from cbfs import vanilla_clf as clf
 from dynamics import SimpleDynamics
 from sensor import ubiased_noisy_sensor as sensor
 from tqdm import tqdm
+import jax.numpy as jnp
 
 # Define simulation parameters
-dt = 0.001  # Time step
+dt = 0.1  # Time step
 N = 3000  # Total iterations
+u_max = 1.0
+
 x_traj = []  # Store trajectory
 u_traj = []  # Store controls
 v_x_list = []
 v_y_list = []
-u_opt = np.array([0.0, 0.0])
 
 # Initial state (truth)
-x_true = np.array([0, -14.0])  # Start position
+x_true = np.array([0.0, -1.0])
+u_opt = np.zeros(2)
 goal1 = np.array([0.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
 x_traj.append(x_true)
@@ -69,14 +72,14 @@ for k in tqdm(range(N), desc="Simulating"):
 
         goal_switches.append((current_clf, k))
         
-        print(f"Switching to CLF {current_clf} t = {t} and x = {x_estimated}")
+        print(f"Switching to CLF {current_clf} at t = {t:.2f} and x = {x_estimated.round(2)}")
 
     v_x_list.append(x_dot[0])
     v_y_list.append(x_dot[1])
 
     # Optimization variables
     u = cp.Variable(2)
-    delta = cp.Variable()
+    delta = cp.Variable(nonneg=True)
 
     # Compute CLF components based on belief (x_estimated)
     V1 = clf(x_estimated, goal1)
@@ -99,7 +102,7 @@ for k in tqdm(range(N), desc="Simulating"):
         # L_f_V1 + L_g_V1 @ u + gamma * V1 <= delta,  # CLF1 constraint 
         # L_f_V2 + L_g_V2 @ u + gamma * V2 <= delta,  # CLF2 constraint 
         L_f_h + L_g_h @ u + alpha * h >= 0,  # CBF constraint 
-        cp.norm(u, "inf") <= 1.0  # Control limit
+        cp.norm(u, "inf") <= u_max # Control limit
     ]
 
     # Choose clf constraint
@@ -118,6 +121,13 @@ for k in tqdm(range(N), desc="Simulating"):
 
     # Apply control to the true state (x_true)
     u_opt = np.array(u.value).flatten()
+
+    if u.value is None:
+        print(f"[WARN] CVX failed at step {k}, t={t:.2f}")
+        print(f"Status: {problem.status}")
+        u_opt = np.zeros(2)
+    else:
+        u_opt = np.array(u.value).flatten()
     
     x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
 
@@ -135,7 +145,6 @@ fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 6))  # 1 row, 3 columns
 goal_colors = {1: "orange", 2: "violet"}
 
 # --- Subplot 1: trajectory ---
-
 # Plot goals
 goals = [goal1, goal2]
 plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
@@ -187,23 +196,23 @@ for i, (goal_id, start_idx) in enumerate (goal_switches):
     x_quiver = x_seg[:-1]
     y_quiver = y_seg[:-1]
 
-    ax1.quiver(x_quiver, y_quiver, x_diff, y_diff, angles='xy', scale_units='xy', scale=1, color=color, label='Trajectory')
-
-# --- Clean legend to remove duplicates ---
-handles, labels = ax1.get_legend_handles_labels()
-unique = dict(zip(labels, handles))
-ax1.legend(unique.values(), unique.keys())
+    # label = f"Trajectory (Goal {goal_id})" if f"Trajectory (Goal {goal_id})" not in labels else None
+    ax1.quiver(x_quiver, y_quiver, x_diff, y_diff, angles='xy', scale_units='xy', scale=2, color=color, label=f"Trajectory (Goal {goal_id})")
 
 # Plot safety information
 ax1.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
 circle = plt.Circle(obstacle, safe_radius, color="r", fill=False, linestyle="--")
 ax1.add_patch(circle)
 
+# --- Clean legend to remove duplicates ---
+handles, labels = ax1.get_legend_handles_labels()
+unique = dict(zip(labels, handles))
+ax1.legend(unique.values(), unique.keys())
 ax1.set_xlabel("x")
 ax1.set_ylabel("y")
 ax1.set_title("CLF-CBF QP-Controlled Trajectory (Belief-based)")
-ax1.legend()
 ax1.grid()
+
 
 # --- Subplot 2: values over time ---
 time = np.arange(N) * dt

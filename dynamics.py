@@ -56,8 +56,9 @@ class SimpleDynamics:
     
     def __init__(self, Q=None):
         self.state_dim = 2
-        self.f_matrix = jnp.array([[0.01, 0.02], [0.03, 0.04]])  # No drift for now
-        self.g_matrix = jnp.array([[1, 0], [0, 1]])  # Identity control matrix
+        # self.f_matrix = jnp.array([[0.01, 0.02], [0.03, 0.04]])  # No drift for now
+        self.f_matrix = jnp.zeros((2, 2))
+        self.g_matrix = 0.01*jnp.array([[1, 0], [0, 1]])  # Identity control matrix
         if Q is None:
             self.Q = jnp.eye(self.state_dim)*0 
         else:
