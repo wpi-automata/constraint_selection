@@ -9,11 +9,12 @@ from tqdm import tqdm
 
 # Define simulation parameters
 dt = 0.1  # Time step
-T = 30  # Number of steps
+N = 300  # Total iterations
 x_traj = []  # Store trajectory
 u_traj = []  # Store controls
 v_x_list = []
 v_y_list = []
+u_opt = np.array([0.0, 0.0])
 
 # Initial state (truth)
 x_true = np.array([0, -4.0])  # Start position
@@ -29,16 +30,36 @@ data["V1"] = []
 data["V2"] = []
 data["CBF"] = []
 
+# Thresholds
 speed_threshold = 0.005 # empirically determined
+min_dwell_time_threshold = 4.0 # sim seconds (1 sim second)
+last_switch_time = -np.inf # make initial value of last_switch_time very small to enable switching
 
 dynamics = SimpleDynamics()
 
 # Simulation loop
-for t in tqdm(range(T), desc="Simulating", unit="step"):
+for k in tqdm(range(N), desc="Simulating"):
+    t = k * dt
+
     # Get reading from sensor
     x_measured = sensor(x_true, t, std=0.001)
 
     x_estimated = x_measured
+
+    # Asses speed for switching logic
+    x_dot = (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
+    v_x = x_dot[0]
+    v_y = x_dot[1]
+
+    speed_constraint = np.sqrt(v_x**2 + v_y**2) <= speed_threshold
+    time_constraint = t - last_switch_time >= min_dwell_time_threshold
+
+    if speed_constraint and time_constraint:
+        last_switch_time = t
+        print(f"Switching detected at t = {t}")
+
+    v_x_list.append(x_dot[0])
+    v_y_list.append(x_dot[1])
 
     # Optimization variables
     u = cp.Variable(2)
@@ -78,17 +99,6 @@ for t in tqdm(range(T), desc="Simulating", unit="step"):
 
     # Apply control to the true state (x_true)
     u_opt = np.array(u.value).flatten()
-
-    # Asses speed for switching logic
-    x_dot = (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
-    v_x = x_dot[0]
-    v_y = x_dot[1]
-
-    if np.sqrt(v_x**2 + v_y**2) <= speed_threshold:
-        print(f"Switching detected at t = {t}")
-
-    v_x_list.append(x_dot[0])
-    v_y_list.append(x_dot[1])
     
     x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
 
@@ -119,7 +129,7 @@ ax1.legend()
 ax1.grid()
 
 # --- Subplot 2: values over time ---
-time = np.arange(T)
+time = np.arange(N)*dt
 ax2.plot(time, data["V1"], marker="o", label="V1")
 ax2.plot(time, data["V2"], marker="o", label="V2")
 ax2.plot(time, data["CBF"], marker="o", label="CBF")
