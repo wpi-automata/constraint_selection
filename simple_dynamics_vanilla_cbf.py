@@ -30,10 +30,13 @@ data["V1"] = []
 data["V2"] = []
 data["CBF"] = []
 
+CLFs = [1, 2]
+current_clf = 1
+
 # Thresholds
 speed_threshold = 0.005 # empirically determined
-min_dwell_time_threshold = 4.0 # sim seconds (1 sim second)
-last_switch_time = -np.inf # make initial value of last_switch_time very small to enable switching
+min_dwell_time_threshold = 15.0 # sim seconds (1 sim second)
+last_switch_time = 0.0 # make initial value of last_switch_time very small to enable switching
 
 dynamics = SimpleDynamics()
 
@@ -56,7 +59,13 @@ for k in tqdm(range(N), desc="Simulating"):
 
     if speed_constraint and time_constraint:
         last_switch_time = t
-        print(f"Switching detected at t = {t}")
+
+        if current_clf == CLFs[0]:
+            current_clf = CLFs[1]
+        elif current_clf == CLFs[1]:
+            current_clf = CLFs[0]
+        
+        print(f"Switching to CLF {current_clf} t = {t} and x = {x_estimated}")
 
     v_x_list.append(x_dot[0])
     v_y_list.append(x_dot[1])
@@ -83,11 +92,17 @@ for k in tqdm(range(N), desc="Simulating"):
 
     # Constraints
     constraints = [
-        L_f_V1 + L_g_V1 @ u + gamma * V1 <= delta,  # CLF1 constraint 
-        L_f_V2 + L_g_V2 @ u + gamma * V2 <= delta,  # CLF2 constraint 
+        # L_f_V1 + L_g_V1 @ u + gamma * V1 <= delta,  # CLF1 constraint 
+        # L_f_V2 + L_g_V2 @ u + gamma * V2 <= delta,  # CLF2 constraint 
         L_f_h + L_g_h @ u + alpha * h >= 0,  # CBF constraint 
         cp.norm(u, "inf") <= 1.0  # Control limit
     ]
+
+    # Choose clf constraint
+    if current_clf == 1:
+        constraints.append(L_f_V1 + L_g_V1 @ u + gamma * V1 <= delta)
+    elif current_clf == 2:
+        constraints.append(L_f_V2 + L_g_V2 @ u + gamma * V2 <= delta)
 
     # Objective function (minimize control + CLF relaxation)
     lambda_delta = 10.0
@@ -129,10 +144,10 @@ ax1.legend()
 ax1.grid()
 
 # --- Subplot 2: values over time ---
-time = np.arange(N)*dt
-ax2.plot(time, data["V1"], marker="o", label="V1")
-ax2.plot(time, data["V2"], marker="o", label="V2")
-ax2.plot(time, data["CBF"], marker="o", label="CBF")
+time = np.arange(N) * dt
+ax2.plot(time, data["V1"], label="V1")
+ax2.plot(time, data["V2"], label="V2")
+ax2.plot(time, data["CBF"], label="CBF")
 
 ax2.set_xlabel("Time step")
 ax2.set_ylabel("Value")
@@ -145,8 +160,8 @@ v_x = np.array(v_x_list)
 v_y = np.array(v_y_list)
 v_norm = np.sqrt(v_x**2 + v_y**2)
 
-ax3.plot(time, v_x, label="v_x", marker="o")
-ax3.plot(time, v_y, label="v_y", marker="o")
+ax3.plot(time, v_x, label="v_x")
+ax3.plot(time, v_y, label="v_y")
 ax3.plot(time, v_norm, label="‖v‖₂", linestyle="--", linewidth=2)
 
 ax3.set_xlabel("Time step")
@@ -157,4 +172,3 @@ ax3.grid()
 
 plt.tight_layout()
 plt.show()
-
