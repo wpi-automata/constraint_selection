@@ -33,6 +33,8 @@ data["CBF"] = []
 CLFs = [1, 2]
 current_clf = 1
 
+goal_switches = [(current_clf, x_true)] # Stores switching location and selected goal. Sim starts with goal 1 at initial location.
+
 # Thresholds
 speed_threshold = 0.005 # empirically determined
 min_dwell_time_threshold = 15.0 # sim seconds (1 sim second)
@@ -64,6 +66,8 @@ for k in tqdm(range(N), desc="Simulating"):
             current_clf = CLFs[1]
         elif current_clf == CLFs[1]:
             current_clf = CLFs[0]
+
+        goal_switches.append((current_clf, x_estimated))
         
         print(f"Switching to CLF {current_clf} t = {t} and x = {x_estimated}")
 
@@ -130,13 +134,39 @@ x_traj = np.array(x_traj)
 fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 6))  # 1 row, 3 columns
 
 # --- Subplot 1: trajectory ---
-ax1.plot(x_traj[:, 0], x_traj[:, 1], "b--", label="Trajectory (True state)")
-ax1.scatter(goal1[0], goal1[1], c="g", marker="*", s=200, label="Goal 1")
-ax1.scatter(goal2[0], goal2[1], c="g", marker="*", s=200, label="Goal 2")
-ax1.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
 
+# Plot goals
+goals = [goal1, goal2]
+plt.rcParams["axes.prop_cycle"] = plt.cycler(color=["orange", "violet"])
+colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]  # default color cycle
+
+for i, goal in enumerate(goals, start=1):
+    gx, gy = goal
+    color = colors[(i - 1) % len(colors)]  # cycle through preset colors
+
+    # Circle + number
+    circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
+    ax1.add_patch(circle)
+    ax1.text(gx, gy, str(i), color=color, fontsize=12,
+             ha="center", va="center", weight="bold")
+
+# Plot direction
+x = x_traj[:, 0]
+y = x_traj[:, 1]
+
+x_diff = np.diff(x)
+y_diff = np.diff(y)
+
+x_quiver = x[:-1]
+y_quiver = y[:-1]
+
+ax1.quiver(x_quiver, y_quiver, x_diff, y_diff, angles='xy', scale_units='xy', scale=1, color='blue', label='Trajectory')
+
+# Plot safety information
+ax1.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
 circle = plt.Circle(obstacle, safe_radius, color="r", fill=False, linestyle="--")
 ax1.add_patch(circle)
+
 ax1.set_xlabel("x")
 ax1.set_ylabel("y")
 ax1.set_title("CLF-CBF QP-Controlled Trajectory (Belief-based)")
