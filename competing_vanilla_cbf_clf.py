@@ -6,7 +6,6 @@ from cbfs import vanilla_clf as clf
 from dynamics import SimpleDynamics
 from sensor import ubiased_noisy_sensor as sensor
 from tqdm import tqdm
-import jax.numpy as jnp
 
 # Define simulation parameters
 dt = 0.1  # Time step
@@ -40,7 +39,7 @@ goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration whe
 
 # Thresholds
 speed_threshold = 0.005 # empirically determined
-min_dwell_time_threshold = 15.0 # sim seconds (1 sim second)
+min_dwell_time_threshold = 30.0 # sim seconds (1 sim second)
 last_switch_time = 0.0 # make initial value of last_switch_time very small to enable switching
 
 dynamics = SimpleDynamics()
@@ -142,7 +141,7 @@ for k in tqdm(range(N), desc="Simulating"):
 x_traj = np.array(x_traj)
 
 fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 6))  # 1 row, 3 columns
-goal_colors = {1: "orange", 2: "violet"}
+goal_colors = {1: "blue", 2: "green"}
 
 # --- Subplot 1: trajectory ---
 # Plot goals
@@ -160,24 +159,12 @@ for i, goal in enumerate(goals, start=1):
     ax1.text(gx, gy, str(i), color="black", fontsize=10,
              ha="center", va="center", weight="bold")
 
-# Plot direction
 x = x_traj[:, 0]
 y = x_traj[:, 1]
-
-# x_diff = np.diff(x)
-# y_diff = np.diff(y)
-
-# x_quiver = x[:-1]
-# y_quiver = y[:-1]
-
-# ax1.quiver(x_quiver, y_quiver, x_diff, y_diff, angles='xy', scale_units='xy', scale=1, color='blue', label='Trajectory')
 
 # Plot quiver trajectory colored by goal pursued
 for i, (goal_id, start_idx) in enumerate (goal_switches):
     color = goal_colors.get(goal_id)
-    
-    # Determine range for this goal segment
-    # end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(x) - 1
 
     # If this is not the last goal segment of the trajectory, select idx of next segment as the end for this one
     if i + 1 < len(goal_switches): 
@@ -189,15 +176,22 @@ for i, (goal_id, start_idx) in enumerate (goal_switches):
     x_seg = x[start_idx:end_idx + 1]
     y_seg = y[start_idx:end_idx + 1]
 
-    # Direction vectors for arrows
-    x_diff = np.diff(x_seg)
-    y_diff = np.diff(y_seg)
+    POINT_SPACING = 20 # How many points to skip in trajectory for plotting
+    x_sampled = x_seg[::POINT_SPACING]
+    y_sampled = y_seg[::POINT_SPACING]
 
-    x_quiver = x_seg[:-1]
-    y_quiver = y_seg[:-1]
+    x_diff = np.diff(x_sampled)
+    y_diff = np.diff(y_sampled)
+    x_quiver = x_sampled[:-1]
+    y_quiver = y_sampled[:-1]
 
-    # label = f"Trajectory (Goal {goal_id})" if f"Trajectory (Goal {goal_id})" not in labels else None
-    ax1.quiver(x_quiver, y_quiver, x_diff, y_diff, angles='xy', scale_units='xy', scale=2, color=color, label=f"Trajectory (Goal {goal_id})")
+    ax1.quiver(
+               x_quiver, y_quiver,
+               x_diff, y_diff,
+               angles='xy', scale_units='xy',
+               scale=1.0, color=color,
+            #    width=0.01, headwidth=6, headlength=10, headaxislength=12,
+               label=f"Trajectory (Goal {goal_id})")
 
 # Plot safety information
 ax1.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
