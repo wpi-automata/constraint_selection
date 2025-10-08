@@ -9,7 +9,7 @@ from tqdm import tqdm
 
 # Define simulation parameters
 dt = 0.1  # Time step
-N = 3000  # Total iterations
+N = 575 # Total iterations
 u_max = 1.0
 
 x_traj = []  # Store trajectory
@@ -38,9 +38,10 @@ current_clf = 1
 goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration where goal was switched. Sim starts with goal 1 at initial location.
 
 # Thresholds
-speed_threshold = 0.005 # empirically determined
-min_dwell_time_threshold = 30.0 # sim seconds (1 sim second)
+speed_threshold = 0.001 # empirically determined
+min_dwell_time_threshold = 4.0 # sim seconds (1 sim second)
 last_switch_time = 0.0 # make initial value of last_switch_time very small to enable switching
+cbf_threshold = 0.00025
 
 dynamics = SimpleDynamics()
 
@@ -58,10 +59,27 @@ for k in tqdm(range(N), desc="Simulating"):
     v_x = x_dot[0]
     v_y = x_dot[1]
 
+    # Compute CLF components based on belief (x_estimated)
+    V1 = clf(x_estimated, goal1)
+    L_f_V1 = 2 * (x_estimated - goal1) @ dynamics.f(x_estimated)
+    L_g_V1 = 2 * (x_estimated - goal1) @ dynamics.g(x_estimated)
+    gamma = 10.0  # CLF gain
+
+    V2 = clf(x_estimated, goal2)
+    L_f_V2 = 2 * (x_estimated - goal2) @ dynamics.f(x_estimated)
+    L_g_V2 = 2 * (x_estimated - goal2) @ dynamics.g(x_estimated)
+
+    # Compute CBF components based on belief (x_estimated)
+    h = cbf(x_estimated, obstacle, safe_radius)
+    L_f_h = 2 * (x_estimated - obstacle) @ dynamics.f(x_estimated)
+    L_g_h = 2 * (x_estimated - obstacle) @ dynamics.g(x_estimated)
+    alpha = 1.0  # CBF gain
+
     speed_constraint = np.sqrt(v_x**2 + v_y**2) <= speed_threshold
     time_constraint = t - last_switch_time >= min_dwell_time_threshold
+    cbf_constraint = h <= cbf_threshold
 
-    if speed_constraint and time_constraint:
+    if speed_constraint and time_constraint and cbf_constraint:
         last_switch_time = t
 
         if current_clf == CLFs[0]:
@@ -79,23 +97,7 @@ for k in tqdm(range(N), desc="Simulating"):
     # Optimization variables
     u = cp.Variable(2)
     delta = cp.Variable(nonneg=True)
-
-    # Compute CLF components based on belief (x_estimated)
-    V1 = clf(x_estimated, goal1)
-    L_f_V1 = 2 * (x_estimated - goal1) @ dynamics.f(x_estimated)
-    L_g_V1 = 2 * (x_estimated - goal1) @ dynamics.g(x_estimated)
-    gamma = 1.0  # CLF gain
-
-    V2 = clf(x_estimated, goal2)
-    L_f_V2 = 2 * (x_estimated - goal2) @ dynamics.f(x_estimated)
-    L_g_V2 = 2 * (x_estimated - goal2) @ dynamics.g(x_estimated)
-
-    # Compute CBF components based on belief (x_estimated)
-    h = cbf(x_estimated, obstacle, safe_radius)
-    L_f_h = 2 * (x_estimated - obstacle) @ dynamics.f(x_estimated)
-    L_g_h = 2 * (x_estimated - obstacle) @ dynamics.g(x_estimated)
-    alpha = 1.0  # CBF gain
-
+    
     # Constraints
     constraints = [
         # L_f_V1 + L_g_V1 @ u + gamma * V1 <= delta,  # CLF1 constraint 
@@ -177,8 +179,12 @@ for i, (goal_id, start_idx) in enumerate (goal_switches):
     y_seg = y[start_idx:end_idx + 1]
 
     POINT_SPACING = 20 # How many points to skip in trajectory for plotting
-    x_sampled = x_seg[::POINT_SPACING]
-    y_sampled = y_seg[::POINT_SPACING]
+    if POINT_SPACING is 0:
+        x_sampled = x_seg
+        y_sampled = y_seg
+    else:
+        x_sampled = x_seg[::POINT_SPACING]
+        y_sampled = y_seg[::POINT_SPACING]
 
     x_diff = np.diff(x_sampled)
     y_diff = np.diff(y_sampled)
@@ -204,7 +210,7 @@ unique = dict(zip(labels, handles))
 ax1.legend(unique.values(), unique.keys())
 ax1.set_xlabel("x")
 ax1.set_ylabel("y")
-ax1.set_title("CLF-CBF QP-Controlled Trajectory (Belief-based)")
+ax1.set_title("System Trajectory")
 ax1.grid()
 
 
