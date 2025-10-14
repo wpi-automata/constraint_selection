@@ -12,7 +12,6 @@ from tqdm import tqdm
 # Define simulation parameters
 dt = 0.1  # Time step
 N = 575 # Total iterations
-u_max = 1.0
 clf_slack_penalty = 10.0
 clf_gain = 10.0 
 cbf_gain = 1.0
@@ -87,7 +86,7 @@ def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
     
     A = jnp.vstack([
         jnp.concatenate((L_g_V, jnp.array([-1.0])))[None, :],
-        jnp.concatenate((L_g_h, jnp.array([0.0])))[None, :],
+        jnp.concatenate((-L_g_h, jnp.array([0.0])))[None, :],
         jnp.eye(var_dim)
     ])
    
