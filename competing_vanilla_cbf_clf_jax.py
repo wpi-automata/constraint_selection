@@ -23,6 +23,7 @@ x_traj = []  # Store trajectory
 u_traj = []  # Store controls
 v_x_list = []
 v_y_list = []
+u_opt_list = []
 
 # Initial state (truth)
 x_true = np.array([0.0, -1.0])
@@ -160,6 +161,8 @@ for k in tqdm(range(N), desc="Simulating"):
 
     u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
     u_opt = jnp.clip(u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
+
+    u_opt_list.append(u_opt)
     
     x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
 
@@ -173,7 +176,9 @@ for k in tqdm(range(N), desc="Simulating"):
 # Convert to numpy arrays
 x_traj = np.array(x_traj)
 
-fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 6))  # 1 row, 3 columns
+fig, axs = plt.subplots(2, 2, figsize=(18, 18))
+ax1, ax2, ax3, ax4 = axs.flatten()
+
 goal_colors = {1: "blue", 2: "green"}
 
 # --- Subplot 1: trajectory ---
@@ -271,5 +276,16 @@ ax3.set_title("Velocity Components and 2-Norm")
 ax3.legend()
 ax3.grid()
 
-plt.tight_layout()
+# --- Subplot 4: u_opt ---
+u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
+
+ax4.plot(time, u_opt_array[:, 0], label="u₁")
+ax4.plot(time, u_opt_array[:, 1], label="u₂")
+ax4.set_xlabel("Time (s)")
+ax4.set_ylabel("Control input")
+ax4.set_title("Optimal control inputs over time")
+ax4.legend()
+ax4.grid(True)
+
+# plt.tight_layout()
 plt.show()
