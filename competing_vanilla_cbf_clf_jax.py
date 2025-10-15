@@ -53,27 +53,27 @@ cbf_threshold = 0.00025
 dynamics = SimpleDynamics()
 solver = OSQP()
 
-def get_function_values(x_estimated):
+def get_function_values(x, u_opt):
     # global goal1, goal2, obstacle, safe_radius
 
     # Asses speed for switching logic
-    x_dot = (dynamics.f(x_estimated) + dynamics.g(x_estimated) @ u_opt)
+    x_dot = (dynamics.f(x) + dynamics.g(x) @ u_opt)
     v_x = x_dot[0]
     v_y = x_dot[1]
 
-    # Compute CLF components based on belief (x_estimated)
-    V1 = clf(x_estimated, goal1)
-    L_f_V1 = 2 * (x_estimated - goal1) @ dynamics.f(x_estimated)
-    L_g_V1 = 2 * (x_estimated - goal1) @ dynamics.g(x_estimated)
+    # Compute CLF components based on belief (x)
+    V1 = clf(x, goal1)
+    L_f_V1 = 2 * (x - goal1) @ dynamics.f(x)
+    L_g_V1 = 2 * (x - goal1) @ dynamics.g(x)
 
-    V2 = clf(x_estimated, goal2)
-    L_f_V2 = 2 * (x_estimated - goal2) @ dynamics.f(x_estimated)
-    L_g_V2 = 2 * (x_estimated - goal2) @ dynamics.g(x_estimated)
+    V2 = clf(x, goal2)
+    L_f_V2 = 2 * (x - goal2) @ dynamics.f(x)
+    L_g_V2 = 2 * (x - goal2) @ dynamics.g(x)
 
-    # Compute CBF components based on belief (x_estimated)
-    h = cbf(x_estimated, obstacle, safe_radius)
-    L_f_h = 2 * (x_estimated - obstacle) @ dynamics.f(x_estimated)
-    L_g_h = 2 * (x_estimated - obstacle) @ dynamics.g(x_estimated)
+    # Compute CBF components based on belief (x)
+    h = cbf(x, obstacle, safe_radius)
+    L_f_h = 2 * (x - obstacle) @ dynamics.f(x)
+    L_g_h = 2 * (x - obstacle) @ dynamics.g(x)
 
     return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h
 
@@ -111,6 +111,10 @@ def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
 get_function_values_cpu = jit(get_function_values, backend='cpu')
 solve_qp_cpu = jit(solve_qp, backend='cpu')
 
+V = None
+L_f_V = None
+L_g_V = None
+
 # Simulation loop
 for k in tqdm(range(N), desc="Simulating"):
     t = k * dt
@@ -118,35 +122,35 @@ for k in tqdm(range(N), desc="Simulating"):
     # Get reading from sensor
     x_measured = sensor(x_true, t, std=0.001)
 
-    x_estimated = x_measured
+    v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h = get_function_values_cpu(x_measured, u_opt)
 
-    v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h = get_function_values_cpu(x_estimated)
+    if V is None and L_f_V is None and L_g_V is None:
+        V = V1
+        L_f_V = L_f_V1
+        L_g_V = L_g_V1
 
     speed_constraint = jnp.sqrt(v_x**2 + v_y**2) <= speed_threshold
     time_constraint = t - last_switch_time >= min_dwell_time_threshold
     cbf_constraint = h <= cbf_threshold
-
-    V = V1
-    L_f_V = L_f_V1
-    L_g_V = L_g_V1
-
-    if speed_constraint and time_constraint and cbf_constraint:
+    
+    # print(f"Speed constraint: {speed_constraint}, Time Constraint: {time_constraint}, CBF Constraint: {cbf_constraint}")
+    if time_constraint and cbf_constraint:
         last_switch_time = t
 
         if current_clf == CLFs[0]:
             current_clf = CLFs[1]
-            V = V1
-            L_f_V = L_f_V1
-            L_g_V = L_g_V1
-        elif current_clf == CLFs[1]:
-            current_clf = CLFs[0]
             V = V2
             L_f_V = L_f_V2
             L_g_V = L_g_V2
+        elif current_clf == CLFs[1]:
+            current_clf = CLFs[0]
+            V = V1
+            L_f_V = L_f_V1
+            L_g_V = L_g_V1
 
         goal_switches.append((current_clf, k))
         
-        print(f"Switching to CLF {current_clf} at t = {t:.2f} and x = {x_estimated.round(2)}")
+        print(f"Switching to CLF {current_clf} at t = {t:.2f} and x = {x_measured.round(2)}")
 
     v_x_list.append(v_x)
     v_y_list.append(v_y)
@@ -240,12 +244,11 @@ ax1.set_ylabel("y")
 ax1.set_title("System Trajectory")
 ax1.grid()
 
-
 # --- Subplot 2: values over time ---
 time = np.arange(N) * dt
-ax2.plot(time, data["V1"], label="V1")
-ax2.plot(time, data["V2"], label="V2")
-ax2.plot(time, data["CBF"], label="CBF")
+ax2.plot(time, data["V1"], label="V1", color=goal_colors[1])
+ax2.plot(time, data["V2"], label="V2", color=goal_colors[2])
+ax2.plot(time, data["CBF"], label="CBF", color="red")
 
 ax2.set_xlabel("Time step")
 ax2.set_ylabel("Value")
