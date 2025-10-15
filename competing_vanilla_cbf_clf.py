@@ -55,7 +55,7 @@ for k in tqdm(range(N), desc="Simulating"):
     x_estimated = x_measured
 
     # Asses speed for switching logic
-    x_dot = (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
+    x_dot = (dynamics.f(x_estimated) + dynamics.g(x_estimated) @ u_opt)
     v_x = x_dot[0]
     v_y = x_dot[1]
 
@@ -179,7 +179,7 @@ for i, (goal_id, start_idx) in enumerate (goal_switches):
     y_seg = y[start_idx:end_idx + 1]
 
     POINT_SPACING = 20 # How many points to skip in trajectory for plotting
-    if POINT_SPACING is 0:
+    if POINT_SPACING == 0:
         x_sampled = x_seg
         y_sampled = y_seg
     else:
@@ -216,9 +216,9 @@ ax1.grid()
 
 # --- Subplot 2: values over time ---
 time = np.arange(N) * dt
-ax2.plot(time, data["V1"], label="V1")
-ax2.plot(time, data["V2"], label="V2")
-ax2.plot(time, data["CBF"], label="CBF")
+ax2.plot(time, data["V1"], label="V1", color=goal_colors[1])
+ax2.plot(time, data["V2"], label="V2", color=goal_colors[2])
+ax2.plot(time, data["CBF"], label="CBF", color="red")
 
 ax2.set_xlabel("Time step")
 ax2.set_ylabel("Value")
