@@ -9,8 +9,9 @@ from tqdm import tqdm
 
 # Define simulation parameters
 dt = 0.1  # Time step
-N = 575 # Total iterations
+N = 1000 # Total iterations
 u_max = 1.0
+end_iter = N-1
 
 x_traj = []  # Store trajectory
 u_traj = []  # Store controls
@@ -25,8 +26,8 @@ goal1 = np.array([0.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
 x_traj.append(x_true)
 
-obstacle = np.array([0.0, 0.0])  # Obstacle position
-safe_radius = 0.5  # Safety radius around the obstacle
+obstacle = np.array([0.0, 1.6])  # Obstacle position
+safe_radius = 0.1  # Safety radius around the obstacle
 
 data = {}
 data["V1"] = []
@@ -34,6 +35,7 @@ data["V2"] = []
 data["CBF"] = []
 
 CLFs = [1, 2]
+reached_goal = [False, False]
 current_clf = 1
 
 goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration where goal was switched. Sim starts with goal 1 at initial location.
@@ -43,6 +45,7 @@ speed_threshold = 0.001 # empirically determined
 min_dwell_time_threshold = 4.0 # sim seconds (1 sim second)
 last_switch_time = 0.0 # make initial value of last_switch_time very small to enable switching
 cbf_threshold = 0.00025
+clf_completion_threshold = 0.1
 
 dynamics = SimpleDynamics()
 
@@ -80,6 +83,12 @@ for k in tqdm(range(N), desc="Simulating"):
     time_constraint = t - last_switch_time >= min_dwell_time_threshold
     cbf_constraint = h <= cbf_threshold
 
+    if V1 <= clf_completion_threshold:
+        reached_goal[0] = True
+
+    if V2 <= clf_completion_threshold:
+        reached_goal[1] = True
+
     if speed_constraint and time_constraint and cbf_constraint:
         last_switch_time = t
 
@@ -90,7 +99,20 @@ for k in tqdm(range(N), desc="Simulating"):
 
         goal_switches.append((current_clf, k))
         
-        print(f"Switching to CLF {current_clf} at t = {t:.2f} and x = {x_estimated.round(2)}")
+        print(f"[Const] Switching to CLF {current_clf} at t = {t:.2f} and x = {x_estimated.round(2)}")
+        
+
+    if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
+        current_clf = CLFs[1]
+
+        goal_switches.append((current_clf, k))
+        print(f"[Compl] Switching to CLF {current_clf} at t = {t:.2f} and x = {x_estimated.round(2)}")
+
+    elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
+        current_clf = CLFs[0]
+
+        goal_switches.append((current_clf, k))
+        print(f"[Compl] Switching to CLF {current_clf} at t = {t:.2f} and x = {x_estimated.round(2)}")
 
     v_x_list.append(x_dot[0])
     v_y_list.append(x_dot[1])
@@ -141,6 +163,11 @@ for k in tqdm(range(N), desc="Simulating"):
     data["V1"].append(V1)
     data["V2"].append(V2)
     data["CBF"].append(h)
+
+    if reached_goal[0] == True and reached_goal[1] == True:
+        end_iter = k
+        print(f"Completion time: {t}")
+        break
 
 # Convert to numpy arrays
 x_traj = np.array(x_traj)
@@ -220,7 +247,7 @@ ax1.grid()
 
 
 # --- Subplot 2: values over time ---
-time = np.arange(N) * dt
+time = np.arange(end_iter+1) * dt
 ax2.plot(time, data["V1"], label="V1", color=goal_colors[1])
 ax2.plot(time, data["V2"], label="V2", color=goal_colors[2])
 ax2.plot(time, data["CBF"], label="CBF", color="red")
