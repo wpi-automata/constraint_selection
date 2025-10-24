@@ -9,7 +9,7 @@ from tqdm import tqdm
 
 # Define simulation parameters
 dt = 0.1  # Time step
-N = 1000 # Total iterations
+N = 1300 # Total iterations
 u_max = 1.0
 end_iter = N-1
 
@@ -83,11 +83,13 @@ for k in tqdm(range(N), desc="Simulating"):
     time_constraint = t - last_switch_time >= min_dwell_time_threshold
     cbf_constraint = h <= cbf_threshold
 
-    if V1 <= clf_completion_threshold:
+    if not reached_goal[0] and V1 <= clf_completion_threshold:
         reached_goal[0] = True
+        print(f"Reached goal 1 at {t}")
 
-    if V2 <= clf_completion_threshold:
+    if not reached_goal[1] and V2 <= clf_completion_threshold:
         reached_goal[1] = True
+        print(f"Reached goal 2 at {t}")
 
     if speed_constraint and time_constraint and cbf_constraint:
         last_switch_time = t
