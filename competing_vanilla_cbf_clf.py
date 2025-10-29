@@ -1,15 +1,15 @@
 import cvxpy as cp
 import matplotlib.pyplot as plt
 import numpy as np
-from cbfs import vanilla_cbf_circle as cbf
-from cbfs import vanilla_clf as clf
+from controls import vanilla_cbf_circle as cbf
+from controls import vanilla_clf as clf
 from dynamics import SimpleDynamics
 from sensor import ubiased_noisy_sensor as sensor
 from tqdm import tqdm
 
 # Define simulation parameters
 dt = 0.1  # Time step
-N = 1300 # Total iterations
+N = 600 # Total iterations
 u_max = 1.0
 end_iter = N-1
 
@@ -19,6 +19,13 @@ v_x_list = []
 v_y_list = []
 u_opt_list = []
 
+L_f_V_list = []
+L_g_V_list = []
+L_f_h_list = []
+L_g_h_list = []
+g_list = []
+grad_V_list = []
+
 # Initial state (truth)
 x_true = np.array([0.0, -1.0])
 u_opt = np.zeros(2)
@@ -26,7 +33,7 @@ goal1 = np.array([0.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
 x_traj.append(x_true)
 
-obstacle = np.array([0.0, 1.6])  # Obstacle position
+obstacle = np.array([0.0, 0.0])  # Obstacle position
 safe_radius = 0.1  # Safety radius around the obstacle
 
 data = {}
@@ -125,8 +132,6 @@ for k in tqdm(range(N), desc="Simulating"):
     
     # Constraints
     constraints = [
-        # L_f_V1 + L_g_V1 @ u + gamma * V1 <= delta,  # CLF1 constraint 
-        # L_f_V2 + L_g_V2 @ u + gamma * V2 <= delta,  # CLF2 constraint 
         L_f_h + L_g_h @ u + alpha * h >= 0,  # CBF constraint 
         cp.norm(u, "inf") <= u_max # Control limit
     ]
@@ -134,8 +139,18 @@ for k in tqdm(range(N), desc="Simulating"):
     # Choose clf constraint
     if current_clf == 1:
         constraints.append(L_f_V1 + L_g_V1 @ u + gamma * V1 <= delta)
+        L_f_V_list.append(L_f_V1)
+        L_g_V_list.append(L_g_V1)
+        grad_V_list.append(2 * (x_estimated - goal1))
     elif current_clf == 2:
         constraints.append(L_f_V2 + L_g_V2 @ u + gamma * V2 <= delta)
+        L_f_V_list.append(L_f_V2)
+        L_g_V_list.append(L_g_V2)
+        grad_V_list.append(2 * (x_estimated - goal2))
+
+    g_list.append(dynamics.g(x_measured))
+    L_f_h_list.append(L_f_h)
+    L_g_h_list.append(L_g_h)
 
     # Objective function (minimize control + CLF relaxation)
     lambda_delta = 10.0
@@ -278,13 +293,95 @@ ax3.grid()
 # --- Subplot 4: u_opt ---
 u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
 
-ax4.plot(time, u_opt_array[:, 0], label="u₁")
-ax4.plot(time, u_opt_array[:, 1], label="u₂")
+ax4.plot(time, u_opt_array[:, 0], label="x_dot")
+ax4.plot(time, u_opt_array[:, 1], label="y_dot")
 ax4.set_xlabel("Time (s)")
 ax4.set_ylabel("Control input")
 ax4.set_title("Optimal control inputs over time")
 ax4.legend()
 ax4.grid(True)
 
-# plt.tight_layout()
+# --- NEW FIGURE: Lie Derivatives color-coded by active CLF ---
+
+# Assume you have arrays:
+# L_f_V, L_g_V, L_f_h, L_g_h (all same length as 'time')
+# e.g.:
+L_f_V = np.array(L_f_V_list)
+L_g_V = np.array(L_g_V_list)
+L_f_h = np.array(L_f_h_list)
+L_g_h = np.array(L_g_h_list)
+
+fig_ld, axs_ld = plt.subplots(2, 2, figsize=(14, 8))
+(ax_LfV, ax_LgV), (ax_Lfh, ax_Lgh) = axs_ld
+axes = [
+    (ax_LfV, L_f_V, r"$L_f V$"),
+    (ax_LgV, L_g_V, r"$L_g V$"),
+    (ax_Lfh, L_f_h, r"$L_f h$"),
+    (ax_Lgh, L_g_h, r"$L_g h$"),
+]
+
+for ax, data_arr, label in axes:
+    for i, (goal_id, start_idx) in enumerate(goal_switches):
+        color = goal_colors.get(goal_id, "gray")
+        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
+        t_seg = time[start_idx:end_idx + 1]
+        y_seg = data_arr[start_idx:end_idx + 1]
+        ax.plot(t_seg, y_seg, color=color, label=f"CLF {goal_id}" if i == 0 else "")
+    ax.set_title(label)
+    ax.set_xlabel("Time (s)")
+    ax.set_ylabel("Value")
+    ax.grid(True)
+
+# clean legend
+handles, labels = axs_ld[0, 0].get_legend_handles_labels()
+unique = dict(zip(labels, handles))
+fig_ld.legend(unique.values(), unique.keys(), loc="upper right")
+
+fig_ld.suptitle("Lie Derivatives over Time (Color-Coded by Active CLF)")
+plt.tight_layout()
+
+# --- THIRD FIGURE: g and grad_V components over time ---
+g_array = np.array(g_list).reshape(len(time), -1)
+grad_V_array = np.array(grad_V_list)
+
+fig_gv, axs_gv = plt.subplots(2, 1, figsize=(10, 8))
+ax_g, ax_gradV = axs_gv
+
+# --- Plot g(x) components ---
+for i, (goal_id, start_idx) in enumerate(goal_switches):
+    color = goal_colors.get(goal_id, "gray")
+    end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
+    t_seg = time[start_idx:end_idx + 1]
+    g_seg = g_array[start_idx:end_idx + 1]
+    ax_g.plot(t_seg, g_seg[:, 0], color=color, label=f"g₁ (CLF {goal_id})" if i == 0 else "")
+    if g_seg.shape[1] > 1:
+        ax_g.plot(t_seg, g_seg[:, 1], color=color, linestyle="--", label=f"g₂ (CLF {goal_id})" if i == 0 else "")
+
+ax_g.set_title("Control vector g(x) components over time")
+ax_g.set_xlabel("Time (s)")
+ax_g.set_ylabel("g components")
+ax_g.grid(True)
+
+# --- Plot ∇V(x) components ---
+for i, (goal_id, start_idx) in enumerate(goal_switches):
+    color = goal_colors.get(goal_id, "gray")
+    end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
+    t_seg = time[start_idx:end_idx + 1]
+    grad_seg = grad_V_array[start_idx:end_idx + 1]
+    ax_gradV.plot(t_seg, grad_seg[:, 0], color=color, label=f"∂V/∂x₁ (CLF {goal_id})" if i == 0 else "")
+    ax_gradV.plot(t_seg, grad_seg[:, 1], color=color, linestyle="--", label=f"∂V/∂x₂ (CLF {goal_id})" if i == 0 else "")
+
+ax_gradV.set_title("Gradient of V over time")
+ax_gradV.set_xlabel("Time (s)")
+ax_gradV.set_ylabel("∇V components")
+ax_gradV.grid(True)
+
+# Clean legend
+handles, labels = ax_g.get_legend_handles_labels()
+unique = dict(zip(labels, handles))
+fig_gv.legend(unique.values(), unique.keys(), loc="upper right")
+
+fig_gv.suptitle("g(x) and ∇V(x) over Time (Color-Coded by Active CLF)")
+plt.tight_layout()
 plt.show()
+
