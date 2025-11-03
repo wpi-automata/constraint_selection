@@ -11,7 +11,7 @@ from tqdm import tqdm
 
 # Define simulation parameters
 dt = 0.1  # Time step
-N = 1300 # Total iterations
+N = 1000 # Total iterations
 clf_slack_penalty = 10.0
 clf_gain = 10.0 
 cbf_gain = 1.0
@@ -54,7 +54,6 @@ reached_goal = [False, False]
 goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration where goal was switched. Sim starts with goal 1 at initial location.
 
 # Thresholds
-speed_threshold = 0.001 # empirically determined
 min_dwell_time_threshold = 4.0 # sim seconds (1 sim second)
 last_switch_time = 0.0 # make initial value of last_switch_time very small to enable switching
 cbf_threshold = 0.00025
@@ -69,7 +68,7 @@ grad_h = grad(cbf, argnums=0) # ∇h(x)
 def get_function_values(x, u_opt):
     # global goal1, goal2, obstacle, safe_radius
 
-    # Asses speed for switching logic
+    # Record speed
     x_dot = (dynamics.f(x) + dynamics.g(x) @ u_opt)
     v_x = x_dot[0]
     v_y = x_dot[1]
@@ -147,7 +146,6 @@ for k in tqdm(range(N), desc="Simulating"):
         L_g_V = L_g_V1
         grad_V_value = grad_V1
 
-    speed_constraint = jnp.sqrt(v_x**2 + v_y**2) <= speed_threshold
     time_constraint = t - last_switch_time >= min_dwell_time_threshold
     cbf_constraint = h <= cbf_threshold
 
@@ -163,7 +161,6 @@ for k in tqdm(range(N), desc="Simulating"):
         reached_goal[1] = True
         print(f"Reached goal 2 at {t}")
     
-    # print(f"Speed constraint: {speed_constraint}, Time Constraint: {time_constraint}, CBF Constraint: {cbf_constraint}")
     if time_constraint and cbf_constraint:
         last_switch_time = t
 
