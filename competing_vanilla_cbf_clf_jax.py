@@ -11,7 +11,7 @@ from tqdm import tqdm
 
 # Define simulation parameters
 dt = 0.1  # Time step
-N = 600 # Total iterations
+N = 1300 # Total iterations
 clf_slack_penalty = 10.0
 clf_gain = 10.0 
 cbf_gain = 1.0
@@ -50,6 +50,7 @@ data["CBF"] = []
 CLFs = [1, 2]
 current_clf = 1
 
+reached_goal = [False, False]
 goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration where goal was switched. Sim starts with goal 1 at initial location.
 
 # Thresholds
@@ -57,6 +58,7 @@ speed_threshold = 0.001 # empirically determined
 min_dwell_time_threshold = 4.0 # sim seconds (1 sim second)
 last_switch_time = 0.0 # make initial value of last_switch_time very small to enable switching
 cbf_threshold = 0.00025
+clf_completion_threshold = 0.1
 
 dynamics = SimpleDynamics()
 solver = OSQP()
@@ -152,6 +154,14 @@ for k in tqdm(range(N), desc="Simulating"):
     g_list.append(dynamics.g(x_measured))
     L_f_h_list.append(L_f_h)
     L_g_h_list.append(L_g_h)
+
+    if not reached_goal[0] and V1 <= clf_completion_threshold:
+        reached_goal[0] = True
+        print(f"Reached goal 1 at {t}")
+
+    if not reached_goal[1] and V2 <= clf_completion_threshold:
+        reached_goal[1] = True
+        print(f"Reached goal 2 at {t}")
     
     # print(f"Speed constraint: {speed_constraint}, Time Constraint: {time_constraint}, CBF Constraint: {cbf_constraint}")
     if time_constraint and cbf_constraint:
@@ -159,20 +169,24 @@ for k in tqdm(range(N), desc="Simulating"):
 
         if current_clf == CLFs[0]:
             current_clf = CLFs[1]
-            # V = V2
-            # L_f_V = L_f_V2
-            # L_g_V = L_g_V2
-            # grad_V_value = grad_V1
         elif current_clf == CLFs[1]:
             current_clf = CLFs[0]
-            # V = V1
-            # L_f_V = L_f_V1
-            # L_g_V = L_g_V1
-            # grad_V_value = grad_V2
 
         goal_switches.append((current_clf, k))
         
         print(f"Switching to CLF {current_clf} at t = {t:.2f} and x = {x_measured.round(2)}")
+
+    if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
+        current_clf = CLFs[1]
+
+        goal_switches.append((current_clf, k))
+        print(f"[Compl] Switching to CLF {current_clf} at t = {t:.2f} and x = {x_measured.round(2)}")
+
+    elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
+        current_clf = CLFs[0]
+
+        goal_switches.append((current_clf, k))
+        print(f"[Compl] Switching to CLF {current_clf} at t = {t:.2f} and x = {x_measured.round(2)}")
 
     if current_clf == CLFs[0]:
         V = V1
