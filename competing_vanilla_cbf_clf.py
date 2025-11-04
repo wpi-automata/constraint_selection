@@ -187,6 +187,8 @@ for k in tqdm(range(N), desc="Simulating"):
 # Convert to numpy arrays
 x_traj = np.array(x_traj)
 
+# --- FIRST FIGURE: Trajectory and controls ---
+
 fig, axs = plt.subplots(2, 2, figsize=(18, 18))
 ax1, ax2, ax3, ax4 = axs.flatten()
 
@@ -260,7 +262,6 @@ ax1.set_ylabel("y")
 ax1.set_title("System Trajectory")
 ax1.grid()
 
-
 # --- Subplot 2: values over time ---
 time = np.arange(end_iter+1) * dt
 ax2.plot(time, data["V1"], label="V1", color=goal_colors[1])
@@ -299,7 +300,7 @@ ax4.set_title("Optimal control inputs over time")
 ax4.legend()
 ax4.grid(True)
 
-# --- NEW FIGURE: Lie Derivatives color-coded by active CLF ---
+# --- SECOND FIGURE: Lie Derivatives color-coded by active CLF ---
 
 # Assume you have arrays:
 # L_f_V, L_g_V, L_f_h, L_g_h (all same length as 'time')
