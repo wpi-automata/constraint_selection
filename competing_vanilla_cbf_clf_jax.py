@@ -40,7 +40,7 @@ goal2 = np.array([-2.0, 2.0])
 x_traj.append(x_true)
 
 obstacle = np.array([0.0, 0.0])  # Obstacle position
-safe_radius = 0.5  # Safety radius around the obstacle
+safe_radius = 0.1  # Safety radius around the obstacle
 
 data = {}
 data["V1"] = []
@@ -220,6 +220,11 @@ for k in tqdm(range(N), desc="Simulating"):
     data["V2"].append(V2)
     data["CBF"].append(h)
 
+    if reached_goal[0] == True and reached_goal[1] == True:
+        end_iter = k
+        print(f"Completion time: {t}")
+        break
+
 # Convert to numpy arrays
 x_traj = np.array(x_traj)
 
@@ -297,7 +302,7 @@ ax1.set_title("System Trajectory")
 ax1.grid()
 
 # --- Subplot 2: values over time ---
-time = np.arange(N) * dt
+time = np.arange(end_iter+1) * dt
 ax2.plot(time, data["V1"], label="V1", color=goal_colors[1])
 ax2.plot(time, data["V2"], label="V2", color=goal_colors[2])
 ax2.plot(time, data["CBF"], label="CBF", color="red")
