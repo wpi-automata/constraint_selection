@@ -8,6 +8,8 @@ from controls import vanilla_clf as clf
 from dynamics import SimpleDynamics
 from sensor import ubiased_noisy_sensor as sensor
 from tqdm import tqdm
+from deadlock_proximity import prox_func
+from functools import partial
 
 # Define simulation parameters
 dt = 0.1  # Time step
@@ -31,6 +33,7 @@ L_f_h_list = []
 L_g_h_list = []
 g_list = []
 grad_V_list = []
+D_list = []
 
 # Initial state (truth)
 x_true = np.array([0.0, -1.0])
@@ -65,6 +68,8 @@ solver = OSQP()
 grad_V = grad(clf, argnums=0) # ∇V(x)
 grad_h = grad(cbf, argnums=0) # ∇h(x) 
 
+fixed_goal_clf1 = partial(clf, goal=goal1)
+
 def get_function_values(x, u_opt):
     # global goal1, goal2, obstacle, safe_radius
 
@@ -90,7 +95,14 @@ def get_function_values(x, u_opt):
     L_f_h = jnp.dot(grad_h_x.T, dynamics.f(x))
     L_g_h = jnp.dot(grad_h_x.T, dynamics.g(x))
 
-    return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1_x, grad_V2_x
+    D = prox_func(x, 
+                  Q=jnp.eye(len(x)),
+                  clf=fixed_goal_clf1,
+                  f=dynamics.f(x),
+                  g=dynamics.g(x),
+                  grad_h = grad_h_x)
+
+    return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1_x, grad_V2_x, D
 
 def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
     # QP Matrices
@@ -138,7 +150,7 @@ for k in tqdm(range(N), desc="Simulating"):
     # Get reading from sensor
     x_measured = sensor(x_true, t, std=0.001)
 
-    v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2 = get_function_values_cpu(x_measured, u_opt)
+    v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, D = get_function_values(x_measured, u_opt)
 
     if V is None and L_f_V is None and L_g_V is None:
         V = V1
@@ -198,12 +210,13 @@ for k in tqdm(range(N), desc="Simulating"):
         
     v_x_list.append(v_x)
     v_y_list.append(v_y)
+    D_list.append(D)
 
     L_f_V_list.append(L_f_V)
     L_g_V_list.append(L_g_V)
     grad_V_list.append(grad_V_value)
 
-    sol = solve_qp_cpu(V, L_f_V, L_g_V,
+    sol = solve_qp(V, L_f_V, L_g_V,
                      h, L_f_h, L_g_h)
 
     u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
@@ -339,51 +352,14 @@ ax4.set_title("Optimal control inputs over time")
 ax4.legend()
 ax4.grid(True)
 
-# --- NEW FIGURE: Lie Derivatives color-coded by active CLF ---
-
-# Assume you have arrays:
-# L_f_V, L_g_V, L_f_h, L_g_h (all same length as 'time')
-# e.g.:
-L_f_V = np.array(L_f_V_list)
-L_g_V = np.array(L_g_V_list)
-L_f_h = np.array(L_f_h_list)
-L_g_h = np.array(L_g_h_list)
-
-fig_ld, axs_ld = plt.subplots(2, 2, figsize=(14, 8))
-(ax_LfV, ax_LgV), (ax_Lfh, ax_Lgh) = axs_ld
-axes = [
-    (ax_LfV, L_f_V, r"$L_f V$"),
-    (ax_LgV, L_g_V, r"$L_g V$"),
-    (ax_Lfh, L_f_h, r"$L_f h$"),
-    (ax_Lgh, L_g_h, r"$L_g h$"),
-]
-
-for ax, data_arr, label in axes:
-    for i, (goal_id, start_idx) in enumerate(goal_switches):
-        color = goal_colors.get(goal_id, "gray")
-        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
-        t_seg = time[start_idx:end_idx + 1]
-        y_seg = data_arr[start_idx:end_idx + 1]
-        ax.plot(t_seg, y_seg, color=color, label=f"CLF {goal_id}" if i == 0 else "")
-    ax.set_title(label)
-    ax.set_xlabel("Time (s)")
-    ax.set_ylabel("Value")
-    ax.grid(True)
-
-# clean legend
-handles, labels = axs_ld[0, 0].get_legend_handles_labels()
-unique = dict(zip(labels, handles))
-fig_ld.legend(unique.values(), unique.keys(), loc="upper right")
-
-fig_ld.suptitle("Lie Derivatives over Time (Color-Coded by Active CLF)")
-plt.tight_layout()
-
-# --- THIRD FIGURE: g and grad_V components over time ---
+# --- THIRD FIGURE: g, grad_V, and D over time ---
 g_array = np.array(g_list).reshape(len(time), -1)
 grad_V_array = np.array(grad_V_list)
+D_array = np.array(D_list)  # scalar list → 1D array
 
-fig_gv, axs_gv = plt.subplots(2, 1, figsize=(10, 8))
-ax_g, ax_gradV = axs_gv
+# Create 3 vertically stacked plots
+fig_gv, axs_gv = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
+ax_g, ax_gradV, ax_D = axs_gv
 
 # --- Plot g(x) components ---
 for i, (goal_id, start_idx) in enumerate(goal_switches):
@@ -396,7 +372,6 @@ for i, (goal_id, start_idx) in enumerate(goal_switches):
         ax_g.plot(t_seg, g_seg[:, 1], color=color, linestyle="--", label=f"g₂ (CLF {goal_id})" if i == 0 else "")
 
 ax_g.set_title("Control vector g(x) components over time")
-ax_g.set_xlabel("Time (s)")
 ax_g.set_ylabel("g components")
 ax_g.grid(True)
 
@@ -410,17 +385,24 @@ for i, (goal_id, start_idx) in enumerate(goal_switches):
     ax_gradV.plot(t_seg, grad_seg[:, 1], color=color, linestyle="--", label=f"∂V/∂x₂ (CLF {goal_id})" if i == 0 else "")
 
 ax_gradV.set_title("Gradient of V over time")
-ax_gradV.set_xlabel("Time (s)")
 ax_gradV.set_ylabel("∇V components")
 ax_gradV.grid(True)
+
+# --- Plot D_list (scalar) ---
+ax_D.plot(time, D_array, color="black", linewidth=1.5, label="D(t)")
+ax_D.set_title("D(t) over time")
+ax_D.set_xlabel("Time (s)")
+ax_D.set_ylabel("D value")
+ax_D.grid(True)
 
 # Clean legend
 handles, labels = ax_g.get_legend_handles_labels()
 unique = dict(zip(labels, handles))
 fig_gv.legend(unique.values(), unique.keys(), loc="upper right")
 
-fig_gv.suptitle("g(x) and ∇V(x) over Time (Color-Coded by Active CLF)")
+fig_gv.suptitle("g(x), ∇V(x), and D(t) over Time (Color-Coded by Active CLF)")
 plt.tight_layout()
 plt.show()
+
 
 
