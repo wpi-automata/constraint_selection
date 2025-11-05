@@ -13,11 +13,11 @@ from functools import partial
 
 # Define simulation parameters
 dt = 0.1  # Time step
-N = 1000 # Total iterations
+N = 2000 # Total iterations
 clf_slack_penalty = 10.0
 clf_gain = 10.0 
 cbf_gain = 1.0
-U_MAX = jnp.array([1.0, 1.0])
+U_MAX = 0.01*jnp.array([1.0, 1.0])
 m = len(U_MAX) # control dim
 var_dim = m + 1 # ctrl dim + slack variable
 
@@ -36,7 +36,7 @@ grad_V_list = []
 D_list = []
 
 # Initial state (truth)
-x_true = np.array([0.0, -1.0])
+x_true = np.array([-1.0, 5.0])
 u_opt = np.zeros(2)
 goal1 = np.array([0.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
@@ -70,7 +70,6 @@ grad_h = grad(cbf, argnums=0) # ∇h(x)
 
 fixed_goal_clf1 = partial(clf, goal=goal1)
 fixed_goal_clf2 = partial(clf, goal=goal2)
-fixed_goal_clf = None
 
 def get_function_values(x, u_opt):
     # global goal1, goal2, obstacle, safe_radius
@@ -138,6 +137,8 @@ L_f_V = None
 L_g_V = None
 grad_V_value = None
 
+end_iter = N - 1 # In case the simulation DOESN'T exit early, end_iter will just fall back on the default value: the max number of iterations.
+
 # Simulation loop
 for k in tqdm(range(N), desc="Simulating"):
     t = k * dt
@@ -197,13 +198,12 @@ for k in tqdm(range(N), desc="Simulating"):
         L_f_V = L_f_V1
         L_g_V = L_g_V1
         grad_V_value = grad_V1
-        fixed_goal_clf = fixed_goal_clf1 # Select CLF for D
+
     elif current_clf == CLFs[1]:
         V = V2
         L_f_V = L_f_V2
         L_g_V = L_g_V2
         grad_V_value = grad_V2
-        fixed_goal_clf = fixed_goal_clf2 # Select CLF for D
     
     D1 = prox_func(x_measured, 
             Q=jnp.eye(len(x_measured)),

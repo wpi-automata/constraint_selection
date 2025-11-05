@@ -2,36 +2,30 @@ from jax import jit, grad
 import jax.numpy as jnp
 from functools import partial
 
-
+# @jit
 def scaled_projection_func(v):
     """
     v: any vector
     """
 
-    norm_squared = jnp.linalg.norm(v, ord=2) 
+    norm_squared = jnp.linalg.norm(v, ord=2)**2
     return norm_squared * jnp.eye(len(v)) - v @ v.T
 
-
-def generic_extended_clf_func(x, Q, clf):
-    """
-    Returns CLF value based on x and rotated matrix Q
-
-    Args:
-        x (jnp.array): state vector
-        Q (jnp.array): rotation matrix
-    """
-
-    V = clf(Q @ x)
-
-    return V
-
+# @jit
 def prox_func(x, Q, clf, f, g, grad_h):
     """
-    Function that calculates proximity to deadlock
+    Calculates collinearity between f, G∇V(x, Q) and G(x)∇h(x)
 
     Args:
-        x (_type_): state vector
-        Q (_type_): rotation matrix
+        x (jnp.array): State vector
+        Q (jnp.array)): Rotation Matrix
+        clf (functools.partial): clf function
+        f (jnp.array): drift vector
+        g (jnp.array): control matrix
+        grad_h (float): value of ∇h(x)
+
+    Returns:
+        float: value (>=0) measures collinearity. Closer to 0 -> more collinear
     """
 
     grad_clf = grad(clf) # Gradient of original CLF wrt state

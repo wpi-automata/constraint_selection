@@ -55,6 +55,8 @@ clf_completion_threshold = 0.1
 
 dynamics = SimpleDynamics()
 
+end_iter = N - 1 # In case the simulation DOESN'T exit early, end_iter will just fall back on the default value: the max number of iterations.
+
 # Simulation loop
 for k in tqdm(range(N), desc="Simulating"):
     t = k * dt
