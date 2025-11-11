@@ -33,10 +33,11 @@ L_f_h_list = []
 L_g_h_list = []
 g_list = []
 grad_V_list = []
+grad_h_list = []
 D_list = []
 
 # Initial state (truth)
-x_true = np.array([-1.0, 5.0])
+x_true = np.array([-2.0, -1.0])
 u_opt = np.zeros(2)
 goal1 = np.array([0.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
@@ -226,6 +227,7 @@ for k in tqdm(range(N), desc="Simulating"):
     L_f_V_list.append(L_f_V)
     L_g_V_list.append(L_g_V)
     grad_V_list.append(grad_V_value)
+    grad_h_list.append(grad_h_x)
 
     sol = solve_qp_cpu(V, L_f_V, L_g_V,
                      h, L_f_h, L_g_h)
@@ -411,21 +413,23 @@ D_array = np.array(D_list)  # scalar list → 1D array
 
 # Create 3 vertically stacked plots
 fig_gv, axs_gv = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
-ax_g, ax_gradV, ax_D = axs_gv
+ax_gradh, ax_gradV, ax_D = axs_gv
 
-# --- Plot g(x) components ---
+grad_h_array = np.array(grad_h_list)
+
+# --- Plot ∇h(x) components ---
 for i, (goal_id, start_idx) in enumerate(goal_switches):
     color = goal_colors.get(goal_id, "gray")
     end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
     t_seg = time[start_idx:end_idx + 1]
-    g_seg = g_array[start_idx:end_idx + 1]
-    ax_g.plot(t_seg, g_seg[:, 0], color=color, label=f"g₁ (CLF {goal_id})" if i == 0 else "")
-    if g_seg.shape[1] > 1:
-        ax_g.plot(t_seg, g_seg[:, 1], color=color, linestyle="--", label=f"g₂ (CLF {goal_id})" if i == 0 else "")
+    gradh_seg = grad_h_array[start_idx:end_idx + 1]
+    ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x₁ (CLF {goal_id})" if i == 0 else "")
+    if gradh_seg.shape[1] > 1:
+        ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂x₂ (CLF {goal_id})" if i == 0 else "")
 
-ax_g.set_title("Control vector g(x) components over time")
-ax_g.set_ylabel("g components")
-ax_g.grid(True)
+ax_gradh.set_title("Gradient of h over time")
+ax_gradh.set_ylabel("∇h components")
+ax_gradh.grid(True)
 
 # --- Plot ∇V(x) components ---
 for i, (goal_id, start_idx) in enumerate(goal_switches):
@@ -458,7 +462,7 @@ ax_D.grid(True)
 ax_D.legend(loc="upper right")
 
 # Clean legend
-handles, labels = ax_g.get_legend_handles_labels()
+handles, labels = ax_gradh.get_legend_handles_labels()
 unique = dict(zip(labels, handles))
 fig_gv.legend(unique.values(), unique.keys(), loc="upper right")
 
