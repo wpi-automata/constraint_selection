@@ -8,8 +8,15 @@ def scaled_projection_func(v):
     v: any vector
     """
 
-    norm_squared = jnp.linalg.norm(v, ord=2)**2
-    return norm_squared * jnp.eye(len(v)) - v @ v.T
+    norm_squared = jnp.dot(v, v) # same as square of l2 norm
+    
+    # PITFALL: outer(v, v) is originally defined as v@v.T in the paper,
+    # which is mathematically an outer product (results in a matrix). But
+    # in jax/numpy, if v is a 1D vector, v @ v.T would result in a scalar 
+    # value instead. v is traditionally assumed to be a column vector. DO NOT
+    # CONFUSE OUTER PRODUCT (v @ v.T) with dot product (v.T @ v). dot product
+    # results in a scalar.
+    return norm_squared * jnp.eye(len(v)) - jnp.outer(v, v) 
 
 # @jit
 def prox_func(x, Q, clf, f, g, grad_h):
