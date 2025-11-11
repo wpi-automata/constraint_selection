@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import matplotlib.pyplot as plt
 from dataclasses import dataclass
@@ -26,7 +27,7 @@ class ExperimentData:
     g_list: List
     D_list: List
 
-def generate_plots(exp: ExperimentData):
+def generate_plots(exp, logs, save=False, output_dir=None):
 
     x_traj         = exp.x_traj
     goal1          = exp.goal1
@@ -165,47 +166,7 @@ def generate_plots(exp: ExperimentData):
     ax4.legend()
     ax4.grid(True)
 
-    # --- SECOND FIGURE: Lie Derivatives color-coded by active CLF ---
-
-    # Assume you have arrays:
-    # L_f_V, L_g_V, L_f_h, L_g_h (all same length as 'time')
-    # e.g.:
-    L_f_V = np.array(L_f_V_list)
-    L_g_V = np.array(L_g_V_list)
-    L_f_h = np.array(L_f_h_list)
-    L_g_h = np.array(L_g_h_list)
-
-    fig_ld, axs_ld = plt.subplots(2, 2, figsize=(14, 8))
-    (ax_LfV, ax_LgV), (ax_Lfh, ax_Lgh) = axs_ld
-    axes = [
-        (ax_LfV, L_f_V, r"$L_f V$"),
-        (ax_LgV, L_g_V, r"$L_g V$"),
-        (ax_Lfh, L_f_h, r"$L_f h$"),
-        (ax_Lgh, L_g_h, r"$L_g h$"),
-    ]
-
-    for ax, data_arr, label in axes:
-        for i, (goal_id, start_idx) in enumerate(goal_switches):
-            color = goal_colors.get(goal_id, "gray")
-            end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
-            t_seg = time[start_idx:end_idx + 1]
-            y_seg = data_arr[start_idx:end_idx + 1]
-            ax.plot(t_seg, y_seg, color=color, label=f"CLF {goal_id}" if i == 0 else "")
-        ax.set_title(label)
-        ax.set_xlabel("Time (s)")
-        ax.set_ylabel("Value")
-        ax.grid(True)
-
-    # clean legend
-    handles, labels = axs_ld[0, 0].get_legend_handles_labels()
-    unique = dict(zip(labels, handles))
-    fig_ld.legend(unique.values(), unique.keys(), loc="upper right")
-
-    fig_ld.suptitle("Lie Derivatives over Time (Color-Coded by Active CLF)")
-    plt.tight_layout()
-
     # --- THIRD FIGURE: g, grad_V, and D over time ---
-    g_array = np.array(g_list).reshape(len(time), -1)
     grad_V_array = np.array(grad_V_list)
     D_array = np.array(D_list)  # scalar list → 1D array
 
@@ -269,5 +230,22 @@ def generate_plots(exp: ExperimentData):
 
     # Optional: remove global legend since each subplot now has its own
     fig_gv.suptitle("∇h(x), ∇V(x), and D(t) over Time (Color-Coded by Active CLF)")
-    plt.tight_layout()
-    plt.show()
+    
+    if save:
+        # --- Ensure "Results" folder exists in current directory ---
+        if output_dir is None:
+            output_dir = os.path.join(os.getcwd(), "Results")
+            os.makedirs(output_dir, exist_ok=True)
+
+        fig.savefig(os.path.join(output_dir, "trajectory_metrics.png"), dpi=300)
+        fig_gv.savefig(os.path.join(output_dir, "gradients_D.png"), dpi=300)
+        plt.close(fig); plt.close(fig_gv)
+
+        with open("Results/simulation_log.txt", "w") as f:
+            f.write("\n".join(logs))
+            
+        print(f"\n Saved results to {output_dir}")
+    else:
+        print("\n=== Simulation Log ===")
+        print("\n".join(logs))
+        plt.show()
