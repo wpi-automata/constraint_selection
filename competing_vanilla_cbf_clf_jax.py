@@ -43,7 +43,7 @@ goal1 = np.array([0.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
 x_traj.append(x_true)
 
-obstacle = np.array([-1.0, 0.0])  # Obstacle position
+obstacle = np.array([-2.0, 0.0])  # Obstacle position
 safe_radius = 0.1  # Safety radius around the obstacle
 
 data = {}
@@ -51,17 +51,12 @@ data["V1"] = []
 data["V2"] = []
 data["CBF"] = []
 
-CLFs = [1, 2]
-current_clf = 1
-
-reached_goal = [False, False]
-goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration where goal was switched. Sim starts with goal 1 at initial location.
-
 # Thresholds
 min_dwell_time_threshold = 4.0 # sim seconds (1 sim second)
 last_switch_time = 0.0 # make initial value of last_switch_time very small to enable switching
 cbf_threshold = 0.00025
 clf_completion_threshold = 0.1
+similarity_angle_threshold = 0.1
 
 dynamics = SimpleDynamics()
 solver = OSQP()
@@ -99,6 +94,45 @@ def get_function_values(x, u_opt):
 
     return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1_x, grad_V2_x, grad_h_x
 
+
+# In the beginning, select the CLF that's easier to reach
+
+V = None
+L_f_V = None
+L_g_V = None
+grad_V_value = None
+similarity_angle = None
+
+CLFs = [1, 2]
+v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values(x_true, u_opt)
+
+D1 = signed_prox_func(x_true, 
+            clf=fixed_goal_clf1,
+            grad_h = grad_h_x)
+    
+D2 = signed_prox_func(x_true, 
+        clf=fixed_goal_clf2,
+        grad_h = grad_h_x)
+
+if V2 < V1:
+    current_clf = CLFs[1]
+    V = V2
+    L_f_V = L_f_V2
+    L_g_V = L_g_V2
+    grad_V_value = grad_V2
+    similarity_angle = D2
+else:
+    current_clf = CLFs[0]
+    V = V1
+    L_f_V = L_f_V1
+    L_g_V = L_g_V1
+    grad_V_value = grad_V1
+    similarity_angle = D1
+
+reached_goal = [False, False]
+goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration where goal was switched. Sim starts with goal 1 at initial location.
+
+
 def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
     # QP Matrices
     Q = jnp.eye(var_dim)
@@ -133,11 +167,6 @@ def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
 get_function_values_cpu = jit(get_function_values, backend='cpu')
 solve_qp_cpu = jit(solve_qp, backend='cpu')
 
-V = None
-L_f_V = None
-L_g_V = None
-grad_V_value = None
-
 end_iter = N - 1 # In case the simulation DOESN'T exit early, end_iter will just fall back on the default value: the max number of iterations.
 
 # Simulation loop
@@ -149,14 +178,29 @@ for k in tqdm(range(N), desc="Simulating"):
 
     v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_measured, u_opt)
 
-    if V is None and L_f_V is None and L_g_V is None:
+    D1 = signed_prox_func(x_measured, 
+            clf=fixed_goal_clf1,
+            grad_h = grad_h_x)
+    
+    D2 = signed_prox_func(x_measured, 
+            clf=fixed_goal_clf2,
+            grad_h = grad_h_x)
+
+    v_x_list.append(v_x)
+    v_y_list.append(v_y)
+    D_list.append([D1, D2])
+    grad_h_list.append(grad_h_x)
+
+    if V is None and L_f_V is None and L_g_V is None and similarity_angle is None:
         V = V1
         L_f_V = L_f_V1
         L_g_V = L_g_V1
         grad_V_value = grad_V1
+        similarity_angle = D1
 
     time_constraint = t - last_switch_time >= min_dwell_time_threshold
     cbf_constraint = h <= cbf_threshold
+    similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
 
     g_list.append(dynamics.g(x_measured))
     L_f_h_list.append(L_f_h)
@@ -170,7 +214,7 @@ for k in tqdm(range(N), desc="Simulating"):
         reached_goal[1] = True
         print(f"Reached goal 2 at {t}")
     
-    if time_constraint and cbf_constraint:
+    if time_constraint and (cbf_constraint or similarity_angle_constraint):
         last_switch_time = t
 
         if current_clf == CLFs[0]:
@@ -199,12 +243,18 @@ for k in tqdm(range(N), desc="Simulating"):
         L_f_V = L_f_V1
         L_g_V = L_g_V1
         grad_V_value = grad_V1
+        similarity_angle = D1
 
     elif current_clf == CLFs[1]:
         V = V2
         L_f_V = L_f_V2
         L_g_V = L_g_V2
         grad_V_value = grad_V2
+        similarity_angle = D2
+    
+    L_f_V_list.append(L_f_V)
+    L_g_V_list.append(L_g_V)
+    grad_V_list.append(grad_V_value)
     
     # D1 = prox_func(x_measured, 
     #         Q=jnp.eye(len(x_measured)),
@@ -219,24 +269,8 @@ for k in tqdm(range(N), desc="Simulating"):
     #         f=dynamics.f(x_measured),
     #         g=dynamics.g(x_measured),
     #         grad_h = grad_h_x)
-
-    D1 = signed_prox_func(x_measured, 
-            clf=fixed_goal_clf1,
-            grad_h = grad_h_x)
-    
-    D2 = signed_prox_func(x_measured, 
-            clf=fixed_goal_clf2,
-            grad_h = grad_h_x)
         
-    v_x_list.append(v_x)
-    v_y_list.append(v_y)
-    D_list.append([D1, D2])
-
-    L_f_V_list.append(L_f_V)
-    L_g_V_list.append(L_g_V)
-    grad_V_list.append(grad_V_value)
-    grad_h_list.append(grad_h_x)
-
+   
     sol = solve_qp_cpu(V, L_f_V, L_g_V,
                      h, L_f_h, L_g_h)
 
