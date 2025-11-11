@@ -8,7 +8,7 @@ from controls import vanilla_clf as clf
 from dynamics import SimpleDynamics
 from sensor import ubiased_noisy_sensor as sensor
 from tqdm import tqdm
-from deadlock_proximity import prox_func
+from deadlock_proximity import prox_func, signed_prox_func
 from functools import partial
 
 # Define simulation parameters
@@ -43,7 +43,7 @@ goal1 = np.array([0.0, 2.0])  # Goal position
 goal2 = np.array([-2.0, 2.0])
 x_traj.append(x_true)
 
-obstacle = np.array([0.0, 0.0])  # Obstacle position
+obstacle = np.array([-1.0, 0.0])  # Obstacle position
 safe_radius = 0.1  # Safety radius around the obstacle
 
 data = {}
@@ -206,18 +206,26 @@ for k in tqdm(range(N), desc="Simulating"):
         L_g_V = L_g_V2
         grad_V_value = grad_V2
     
-    D1 = prox_func(x_measured, 
-            Q=jnp.eye(len(x_measured)),
+    # D1 = prox_func(x_measured, 
+    #         Q=jnp.eye(len(x_measured)),
+    #         clf=fixed_goal_clf1,
+    #         f=dynamics.f(x_measured),
+    #         g=dynamics.g(x_measured),
+    #         grad_h = grad_h_x)
+    
+    # D2 = prox_func(x_measured, 
+    #         Q=jnp.eye(len(x_measured)),
+    #         clf=fixed_goal_clf2,
+    #         f=dynamics.f(x_measured),
+    #         g=dynamics.g(x_measured),
+    #         grad_h = grad_h_x)
+
+    D1 = signed_prox_func(x_measured, 
             clf=fixed_goal_clf1,
-            f=dynamics.f(x_measured),
-            g=dynamics.g(x_measured),
             grad_h = grad_h_x)
     
-    D2 = prox_func(x_measured, 
-            Q=jnp.eye(len(x_measured)),
+    D2 = signed_prox_func(x_measured, 
             clf=fixed_goal_clf2,
-            f=dynamics.f(x_measured),
-            g=dynamics.g(x_measured),
             grad_h = grad_h_x)
         
     v_x_list.append(v_x)
@@ -423,31 +431,39 @@ for i, (goal_id, start_idx) in enumerate(goal_switches):
     end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
     t_seg = time[start_idx:end_idx + 1]
     gradh_seg = grad_h_array[start_idx:end_idx + 1]
-    ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x₁ (CLF {goal_id})" if i == 0 else "")
+    ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x" if i == 0 else "")
     if gradh_seg.shape[1] > 1:
-        ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂x₂ (CLF {goal_id})" if i == 0 else "")
+        ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂y" if i == 0 else "")
 
 ax_gradh.set_title("Gradient of h over time")
 ax_gradh.set_ylabel("∇h components")
 ax_gradh.grid(True)
+ax_gradh.legend(loc="upper right")
 
+seen = set()
 # --- Plot ∇V(x) components ---
 for i, (goal_id, start_idx) in enumerate(goal_switches):
     color = goal_colors.get(goal_id, "gray")
     end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
     t_seg = time[start_idx:end_idx + 1]
     grad_seg = grad_V_array[start_idx:end_idx + 1]
-    ax_gradV.plot(t_seg, grad_seg[:, 0], color=color, label=f"∂V/∂x₁ (CLF {goal_id})" if i == 0 else "")
-    ax_gradV.plot(t_seg, grad_seg[:, 1], color=color, linestyle="--", label=f"∂V/∂x₂ (CLF {goal_id})" if i == 0 else "")
+    
+    # Only add label once per CLF
+    label1 = f"∂V/∂x (CLF {goal_id})" if goal_id not in seen else None
+    label2 = f"∂V/∂y (CLF {goal_id})" if goal_id not in seen else None
+    seen.add(goal_id)
+
+    ax_gradV.plot(t_seg, grad_seg[:, 0], color=color, label=label1)
+    ax_gradV.plot(t_seg, grad_seg[:, 1], color=color, linestyle="--", label=label2)
 
 ax_gradV.set_title("Gradient of V over time")
 ax_gradV.set_ylabel("∇V components")
 ax_gradV.grid(True)
+ax_gradV.legend(loc="upper right")   # <-- Added legend here
 
 # --- Plot D_list (scalar) ---
 n_clfs = D_array.shape[1] if D_array.ndim > 1 else 1
 
-# Assign each CLF its corresponding goal color (cycling if needed)
 clf_ids = list(goal_colors.keys())
 clf_colors = [goal_colors[cid] for cid in clf_ids[:n_clfs]]
 
@@ -461,14 +477,11 @@ ax_D.set_ylabel("D value")
 ax_D.grid(True)
 ax_D.legend(loc="upper right")
 
-# Clean legend
-handles, labels = ax_gradh.get_legend_handles_labels()
-unique = dict(zip(labels, handles))
-fig_gv.legend(unique.values(), unique.keys(), loc="upper right")
-
-fig_gv.suptitle("g(x), ∇V(x), and D(t) over Time (Color-Coded by Active CLF)")
+# Optional: remove global legend since each subplot now has its own
+fig_gv.suptitle("∇h(x), ∇V(x), and D(t) over Time (Color-Coded by Active CLF)")
 plt.tight_layout()
 plt.show()
+
 
 
 

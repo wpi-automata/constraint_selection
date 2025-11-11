@@ -2,14 +2,14 @@ from jax import jit, grad
 import jax.numpy as jnp
 from functools import partial
 
-# @jit
+@jit
 def scaled_projection_func(v):
     """
     v: any vector
     """
 
     norm_squared = jnp.dot(v, v) # same as square of l2 norm
-    
+
     # PITFALL: outer(v, v) is originally defined as v@v.T in the paper,
     # which is mathematically an outer product (results in a matrix). But
     # in jax/numpy, if v is a 1D vector, v @ v.T would result in a scalar 
@@ -17,6 +17,7 @@ def scaled_projection_func(v):
     # CONFUSE OUTER PRODUCT (v @ v.T) with dot product (v.T @ v). dot product
     # results in a scalar.
     return norm_squared * jnp.eye(len(v)) - jnp.outer(v, v) 
+
 
 # @jit
 def prox_func(x, Q, clf, f, g, grad_h):
@@ -47,6 +48,35 @@ def prox_func(x, Q, clf, f, g, grad_h):
 
     return D
 
+# @jit
+def similarity_angle(a, b):
+    dot = jnp.dot(a, b)
+    norm_a = jnp.linalg.norm(a)
+    norm_b = jnp.linalg.norm(b)
+    cos_theta = dot / (norm_a * norm_b)
+    return cos_theta
+
+def signed_prox_func(x, clf, grad_h):
+    """
+    Calculates collinearity between f, G∇V(x, Q) and G(x)∇h(x)
+
+    Args:
+        x (jnp.array): State vector
+        clf (functools.partial): clf function
+        f (jnp.array): drift vector
+        g (jnp.array): control matrix
+        grad_h (float): value of ∇h(x)
+
+    Returns:
+        float: value (>=0) measures collinearity. Closer to 0 -> more collinear
+    """
+
+    grad_clf = grad(clf) # Gradient of original CLF wrt state
+    grad_V = grad_clf(x) # gradient of extended CLF wrt state: see para below eq 23 in "Control Barrier Function-Based Quadratic  Programs Introduce Undesirable  Asymptotically Stable Equilibria"
+
+    D = similarity_angle(grad_V, grad_h)
+
+    return D
 
 
 
