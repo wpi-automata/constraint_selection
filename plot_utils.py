@@ -56,8 +56,8 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
 
     # --- FIRST FIGURE: Trajectory and controls ---
 
-    fig, axs = plt.subplots(2, 2, figsize=(18, 18))
-    ax1, ax2, ax3, ax4 = axs.flatten()
+    fig, axs = plt.subplots(2, 1, figsize=(18, 18))
+    ax1, ax2 = axs.flatten()
 
     goal_colors = {1: "blue", 2: "green"}
 
@@ -123,7 +123,15 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     # --- Clean legend to remove duplicates ---
     handles, labels = ax1.get_legend_handles_labels()
     unique = dict(zip(labels, handles))
-    ax1.legend(unique.values(), unique.keys())
+
+    # Move legend outside right edge
+    ax1.legend(
+        unique.values(), unique.keys(),
+        loc="lower right",
+        # bbox_to_anchor=(1.05, 0.5),
+        # borderaxespad=0.5
+    )
+
     ax1.set_xlabel("x")
     ax1.set_ylabel("y")
     ax1.set_title("System Trajectory")
@@ -138,36 +146,38 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     ax2.set_xlabel("Time step")
     ax2.set_ylabel("Value")
     ax2.set_title("V1, V2, and CBF vs Time")
-    ax2.legend()
+    ax2.legend(loc="best")
     ax2.grid()
 
-    # --- Subplot 3: v_x, v_y, and 2-norm ---
-    v_x = np.array(v_x_list)
-    v_y = np.array(v_y_list)
-    v_norm = np.sqrt(v_x**2 + v_y**2)
+    # # --- Subplot 3: v_x, v_y, and 2-norm ---
+    # v_x = np.array(v_x_list)
+    # v_y = np.array(v_y_list)
+    # v_norm = np.sqrt(v_x**2 + v_y**2)
 
-    ax3.plot(time, v_x, label="v_x")
-    ax3.plot(time, v_y, label="v_y")
-    ax3.plot(time, v_norm, label="‖v‖₂", linestyle="--", linewidth=2)
+    # ax3.plot(time, v_x, label="v_x")
+    # ax3.plot(time, v_y, label="v_y")
+    # ax3.plot(time, v_norm, label="‖v‖₂", linestyle="--", linewidth=2)
 
-    ax3.set_xlabel("Time step")
-    ax3.set_ylabel("Velocity")
-    ax3.set_title("Velocity Components and 2-Norm")
-    ax3.legend()
-    ax3.grid()
+    # ax3.set_xlabel("Time step")
+    # ax3.set_ylabel("Velocity")
+    # ax3.set_title("Velocity Components and 2-Norm")
+    # ax3.legend(loc="best")
+    # ax3.grid()
 
-    # --- Subplot 4: u_opt ---
-    u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
+    # # --- Subplot 4: u_opt ---
+    # u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
 
-    ax4.plot(time, u_opt_array[:, 0], label="x_dot")
-    ax4.plot(time, u_opt_array[:, 1], label="y_dot")
-    ax4.set_xlabel("Time (s)")
-    ax4.set_ylabel("Control input")
-    ax4.set_title("Optimal control inputs over time")
-    ax4.legend()
-    ax4.grid(True)
+    # ax4.plot(time, u_opt_array[:, 0], label="x_dot")
+    # ax4.plot(time, u_opt_array[:, 1], label="y_dot")
+    # ax4.set_xlabel("Time (s)")
+    # ax4.set_ylabel("Control input")
+    # ax4.set_title("Optimal control inputs over time")
+    # ax4.legend(loc="best")
+    # ax4.grid(True)
 
-    # --- THIRD FIGURE: g, grad_V, and D over time ---
+    fig.suptitle("System Trajectory and Control Values")
+
+    # --- SECOND FIGURE: g, grad_V, and D over time ---
     grad_V_array = np.array(grad_V_list)
     D_array = np.array(D_list)  # scalar list → 1D array
 
@@ -190,7 +200,7 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     ax_gradh.set_title("Gradient of h over time")
     ax_gradh.set_ylabel("∇h components")
     ax_gradh.grid(True)
-    ax_gradh.legend(loc="upper right")
+    ax_gradh.legend(loc="best")
 
     seen = set()
     # --- Plot ∇V(x) components ---
@@ -211,7 +221,7 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     ax_gradV.set_title("Gradient of V over time")
     ax_gradV.set_ylabel("∇V components")
     ax_gradV.grid(True)
-    ax_gradV.legend(loc="upper right")   # <-- Added legend here
+    ax_gradV.legend(loc="best")
 
     # --- Plot D_list (scalar) ---
     n_clfs = D_array.shape[1] if D_array.ndim > 1 else 1
@@ -227,7 +237,7 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     ax_D.set_xlabel("Time (s)")
     ax_D.set_ylabel("D value")
     ax_D.grid(True)
-    ax_D.legend(loc="upper right")
+    ax_D.legend(loc="best")
 
     # Optional: remove global legend since each subplot now has its own
     fig_gv.suptitle("∇h(x), ∇V(x), and D(t) over Time (Color-Coded by Active CLF)")
@@ -251,7 +261,7 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
         print(f"\n Saved results to {output_dir}")
     else:
         print("\n=== Sim Params ===")
-        pprint(sim_params, stream=f, width=100, sort_dicts=False)
+        pprint(sim_params, width=100, sort_dicts=False)
 
         print("\n=== Simulation Log ===")
         print("\n".join(logs))

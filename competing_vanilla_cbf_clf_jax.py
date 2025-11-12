@@ -454,18 +454,18 @@ def batch(N=5):
         # --- Generate and save plots ---
         generate_plots(exp_data, logs, sim_params, save=True, output_dir=exp_dir)
 
-        tqdm.write(f"✅ Saved results for experiment {i} → {exp_dir}")
+        tqdm.write(f"Saved results for experiment {i} → {exp_dir}")
 
-    print(f"\n🎯 All {N} experiments completed. Results saved in {base_dir}")
+    print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
 
 def main():
     sim_params = fixed_sim_params()
     exp_data, logs = sim(sim_params)
-    generate_plots(exp_data, logs, sim_params, save=True)
+    generate_plots(exp_data, logs, sim_params, save=False)
 
 if __name__ == "__main__":
 
-    RUN_BATCH = True   # set False to run single experiment
+    RUN_BATCH = False   # set False to run single experiment
 
     if RUN_BATCH:
         batch()
