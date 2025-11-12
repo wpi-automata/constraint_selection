@@ -103,7 +103,7 @@ def fixed_sim_params():
     u_opt = np.zeros(2)
     goal1 = np.array([0.0, 2.0])
     goal2 = np.array([-2.0, 2.0])
-    obstacle = np.array([-2.0, 0.0])
+    obstacle = np.array([-1.0, 0.0])
 
     # --- Wrap everything ---
     sim_params = {
@@ -221,6 +221,7 @@ def sim(sim_params):
     similarity_angle = None
 
     CLFs = [1, 2]
+    current_clf = 1
     v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values(x_true, u_opt)
 
     D1 = signed_prox_func(x_true, 
@@ -302,6 +303,20 @@ def sim(sim_params):
         D2 = signed_prox_func(x_measured, 
                 clf=fixed_goal_clf2,
                 grad_h = grad_h_x)
+        
+        # D1 = prox_func(x_measured, 
+        #         Q=jnp.eye(len(x_measured)),
+        #         clf=fixed_goal_clf1,
+        #         f=dynamics.f(x_measured),
+        #         g=dynamics.g(x_measured),
+        #         grad_h = grad_h_x)
+        
+        # D2 = prox_func(x_measured, 
+        #         Q=jnp.eye(len(x_measured)),
+        #         clf=fixed_goal_clf2,
+        #         f=dynamics.f(x_measured),
+        #         g=dynamics.g(x_measured),
+        #         grad_h = grad_h_x)
 
         v_x_list.append(v_x)
         v_y_list.append(v_y)
@@ -372,21 +387,6 @@ def sim(sim_params):
         L_g_V_list.append(L_g_V)
         grad_V_list.append(grad_V_value)
         
-        # D1 = prox_func(x_measured, 
-        #         Q=jnp.eye(len(x_measured)),
-        #         clf=fixed_goal_clf1,
-        #         f=dynamics.f(x_measured),
-        #         g=dynamics.g(x_measured),
-        #         grad_h = grad_h_x)
-        
-        # D2 = prox_func(x_measured, 
-        #         Q=jnp.eye(len(x_measured)),
-        #         clf=fixed_goal_clf2,
-        #         f=dynamics.f(x_measured),
-        #         g=dynamics.g(x_measured),
-        #         grad_h = grad_h_x)
-            
-    
         sol = solve_qp_cpu(V, L_f_V, L_g_V,
                         h, L_f_h, L_g_h)
 

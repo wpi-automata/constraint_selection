@@ -127,9 +127,7 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     # Move legend outside right edge
     ax1.legend(
         unique.values(), unique.keys(),
-        loc="lower right",
-        # bbox_to_anchor=(1.05, 0.5),
-        # borderaxespad=0.5
+        loc="lower right"
     )
 
     ax1.set_xlabel("x")
@@ -233,14 +231,14 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
         color = clf_colors[j % len(clf_colors)]
         ax_D.plot(time, D_array[:, j], color=color, linewidth=1.8, label=f"D({j+1})")
 
-    ax_D.set_title("D per CLF over time")
+    ax_D.set_title("Similarity angle per CLF over time")
     ax_D.set_xlabel("Time (s)")
-    ax_D.set_ylabel("D value")
+    ax_D.set_ylabel("θ (rad)")
     ax_D.grid(True)
     ax_D.legend(loc="best")
 
     # Optional: remove global legend since each subplot now has its own
-    fig_gv.suptitle("∇h(x), ∇V(x), and D(t) over Time (Color-Coded by Active CLF)")
+    fig_gv.suptitle("∇h(x), ∇V(x), and θ over Time (Color-Coded by Active CLF)")
     
     if save:
         # --- Ensure "Results" folder exists in current directory ---
