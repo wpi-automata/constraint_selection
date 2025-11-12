@@ -3,3 +3,6 @@ __pycache__/
 
 # Ignore VS Code project settings
 .vscode/
+
+# Ignore results
+Results

@@ -3,6 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from dataclasses import dataclass
 from typing import List, Dict, Any
+from pprint import pprint
 
 @dataclass
 class ExperimentData:
@@ -27,7 +28,7 @@ class ExperimentData:
     g_list: List
     D_list: List
 
-def generate_plots(exp, logs, save=False, output_dir=None):
+def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
 
     x_traj         = exp.x_traj
     goal1          = exp.goal1
@@ -241,11 +242,18 @@ def generate_plots(exp, logs, save=False, output_dir=None):
         fig_gv.savefig(os.path.join(output_dir, "gradients_D.png"), dpi=300)
         plt.close(fig); plt.close(fig_gv)
 
-        with open("Results/simulation_log.txt", "w") as f:
+        with open(f"{output_dir}/sim_params.txt", "w") as f:
+            pprint(sim_params, stream=f, width=100, sort_dicts=False)
+        
+        with open(f"{output_dir}/sim_log.txt", "w") as f:
             f.write("\n".join(logs))
-            
+
         print(f"\n Saved results to {output_dir}")
     else:
+        print("\n=== Sim Params ===")
+        pprint(sim_params, stream=f, width=100, sort_dicts=False)
+
         print("\n=== Simulation Log ===")
         print("\n".join(logs))
+
         plt.show()

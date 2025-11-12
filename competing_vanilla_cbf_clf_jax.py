@@ -10,8 +10,74 @@ from tqdm import tqdm
 from deadlock_proximity import prox_func, signed_prox_func
 from functools import partial
 from plot_utils import ExperimentData, generate_plots
+import random
+import os
 
-def get_sim_params():
+np.set_printoptions(precision=3, suppress=True) # for converting np arrays to string
+
+def randomized_sim_params(seed=None):
+
+    if seed is not None:
+        np.random.seed(seed)
+        random.seed(seed)
+
+    # Simulation params (not randomized)
+    dt = 0.1
+    N = 10000
+    clf_slack_penalty = 10.0
+    safe_radius = 0.1
+    clf_gain = 10.0
+    cbf_gain = 1.0
+    U_MAX = 0.01 * jnp.array([1.0, 1.0])
+    m = len(U_MAX)
+    var_dim = m + 1
+    
+    last_switch_time = 0.0
+    u_opt = np.zeros(2)
+
+    dynamics = SimpleDynamics()
+
+    # --- Randomize thresholds ---
+    safe_radius = random.uniform(0.05, 0.2)               # range: 0.05–0.2
+    min_dwell_time_threshold = random.uniform(2.0, 6.0)   # range: 2–6 seconds
+    cbf_threshold = random.uniform(1e-4, 5e-4)            # range: 1e-4–5e-4
+    clf_completion_threshold = random.uniform(0.05, 0.2)  # range: 0.05–0.2
+    similarity_angle_threshold = random.uniform(0.05, 0.2) # range: 0.05–0.2
+
+    # --- Randomize positions ---
+    x_true = np.random.uniform(-3.0, 3.0, size=2)         # range: [-3, 3] for each axis
+    goal1  = np.random.uniform(-3.0, 3.0, size=2)
+    goal2  = np.random.uniform(-3.0, 3.0, size=2)
+    obstacle = np.random.uniform(-3.0, 3.0, size=2)
+
+    # --- Pack everything ---
+    randomized_params = {
+        "dt": dt,
+        "N": N,
+        "clf_slack_penalty": clf_slack_penalty,
+        "safe_radius": safe_radius,
+        "clf_gain": clf_gain,
+        "cbf_gain": cbf_gain,
+        "U_MAX": U_MAX,
+        "m": m,
+        "var_dim": var_dim,
+        "dynamics": dynamics,
+        "safe_radius": safe_radius,
+        "min_dwell_time_threshold": min_dwell_time_threshold,
+        "last_switch_time": last_switch_time,
+        "cbf_threshold": cbf_threshold,
+        "clf_completion_threshold": clf_completion_threshold,
+        "similarity_angle_threshold": similarity_angle_threshold,
+        "x_true": x_true,
+        "u_opt": u_opt,
+        "goal1": goal1,
+        "goal2": goal2,
+        "obstacle": obstacle,
+    }
+
+    return randomized_params
+
+def fixed_sim_params():
     # --- Simulation parameters ---
     dt = 0.1
     N = 2000
@@ -24,7 +90,6 @@ def get_sim_params():
     var_dim = m + 1
 
     dynamics = SimpleDynamics()
-    solver = OSQP()
 
     # --- Thresholds ---
     min_dwell_time_threshold = 4.0
@@ -52,7 +117,6 @@ def get_sim_params():
         "m": m,
         "var_dim": var_dim,
         "dynamics": dynamics,
-        "solver": solver,
         "min_dwell_time_threshold": min_dwell_time_threshold,
         "last_switch_time": last_switch_time,
         "cbf_threshold": cbf_threshold,
@@ -72,7 +136,7 @@ def sim(sim_params):
     (
         dt, N, clf_slack_penalty, safe_radius,
         clf_gain, cbf_gain, U_MAX, m, var_dim,
-        dynamics, solver,
+        dynamics,
         min_dwell_time_threshold, last_switch_time,
         cbf_threshold, clf_completion_threshold,
         similarity_angle_threshold,
@@ -82,13 +146,15 @@ def sim(sim_params):
         sim_params["clf_slack_penalty"], sim_params["safe_radius"],
         sim_params["clf_gain"], sim_params["cbf_gain"],
         sim_params["U_MAX"], sim_params["m"], sim_params["var_dim"],
-        sim_params["dynamics"], sim_params["solver"],
+        sim_params["dynamics"],
         sim_params["min_dwell_time_threshold"], sim_params["last_switch_time"],
         sim_params["cbf_threshold"], sim_params["clf_completion_threshold"],
         sim_params["similarity_angle_threshold"],
         sim_params["x_true"], sim_params["u_opt"],
         sim_params["goal1"], sim_params["goal2"], sim_params["obstacle"],
     )
+
+    solver = OSQP()
 
     logs = []
 
@@ -147,9 +213,7 @@ def sim(sim_params):
 
         return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1_x, grad_V2_x, grad_h_x
 
-
     # In the beginning, select the CLF that's easier to reach
-
     V = None
     L_f_V = None
     L_g_V = None
@@ -261,11 +325,11 @@ def sim(sim_params):
 
         if not reached_goal[0] and V1 <= clf_completion_threshold:
             reached_goal[0] = True
-            logs.append(f"Reached goal 1 at {t}")
+            logs.append(f"Reached goal 1 at {t:.3f}")
 
         if not reached_goal[1] and V2 <= clf_completion_threshold:
             reached_goal[1] = True
-            logs.append(f"Reached goal 2 at {t}")
+            logs.append(f"Reached goal 2 at {t:.3f}")
         
         if time_constraint and (cbf_constraint or similarity_angle_constraint):
             last_switch_time = t
@@ -276,19 +340,19 @@ def sim(sim_params):
                 current_clf = CLFs[0]
 
             goal_switches.append((current_clf, k))
-            logs.append(f"Switched to CLF {current_clf} at t = {t:.2f} and x = {x_measured.round(2)}")
+            logs.append(f"Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
         if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
             current_clf = CLFs[1]
 
             goal_switches.append((current_clf, k))
-            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.2f} and x = {x_measured.round(2)}")
+            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
         elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
             current_clf = CLFs[0]
 
             goal_switches.append((current_clf, k))
-            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.2f} and x = {x_measured.round(2)}")
+            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
         if current_clf == CLFs[0]:
             V = V1
@@ -342,7 +406,7 @@ def sim(sim_params):
 
         if reached_goal[0] == True and reached_goal[1] == True:
             end_iter = k
-            logs.append(f"Completion time: {t}")
+            logs.append(f"Completion time: {t:.3f}")
             break
 
     exp_data = ExperimentData(
@@ -370,10 +434,40 @@ def sim(sim_params):
 
     return exp_data, logs
 
+
+def batch(N=5):
+    base_dir = os.path.join(os.getcwd(), "Results")
+    os.makedirs(base_dir, exist_ok=True)
+
+    # tqdm progress bar over all experiments
+    for i in tqdm(range(N), desc="Randomized experiments", unit="exp"):
+        # --- Randomize parameters ---
+        sim_params = randomized_sim_params(i)
+
+        # --- Run simulation ---
+        exp_data, logs = sim(sim_params)
+
+        # --- Prepare output folder ---
+        exp_dir = os.path.join(base_dir, str(i))
+        os.makedirs(exp_dir, exist_ok=True)
+
+        # --- Generate and save plots ---
+        generate_plots(exp_data, logs, sim_params, save=True, output_dir=exp_dir)
+
+        tqdm.write(f"✅ Saved results for experiment {i} → {exp_dir}")
+
+    print(f"\n🎯 All {N} experiments completed. Results saved in {base_dir}")
+
 def main():
-    sim_params = get_sim_params()
+    sim_params = fixed_sim_params()
     exp_data, logs = sim(sim_params)
-    generate_plots(exp_data, logs, save=True)
+    generate_plots(exp_data, logs, sim_params, save=True)
 
 if __name__ == "__main__":
-    main()
+
+    RUN_BATCH = True   # set False to run single experiment
+
+    if RUN_BATCH:
+        batch()
+    else:
+        main()
