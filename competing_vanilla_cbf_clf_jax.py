@@ -80,8 +80,8 @@ def randomized_sim_params(seed=None):
 def fixed_sim_params():
     # --- Simulation parameters ---
     dt = 0.1
-    N = 2000
-    clf_slack_penalty = 10.0
+    N = 5*2000
+    clf_slack_penalty = 1.0
     safe_radius = 0.1
     clf_gain = 10.0
     cbf_gain = 1.0
@@ -103,7 +103,7 @@ def fixed_sim_params():
     u_opt = np.zeros(2)
     goal1 = 5*np.array([-0.5, 1.5])
     goal2 = 5*np.array([-1.0, 1.0])
-    obstacle = 5*np.array([-0.5, 0.5])
+    obstacle = 5*np.array([-1.5, 0.5])
 
     # --- Wrap everything ---
     sim_params = {
@@ -224,6 +224,10 @@ def sim(sim_params):
     current_clf = 1
     v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values(x_true, u_opt)
 
+    clf_values = np.zeros(2)
+    clf_values[0] = V1
+    clf_values[1] = V2
+
     D1 = signed_prox_func(x_true, 
                 clf=fixed_goal_clf1,
                 grad_h = grad_h_x)
@@ -296,6 +300,9 @@ def sim(sim_params):
 
         v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_measured, u_opt)
 
+        clf_values[0] = V1
+        clf_values[1] = V2
+
         D1 = signed_prox_func(x_measured, 
                 clf=fixed_goal_clf1,
                 grad_h = grad_h_x)
@@ -346,16 +353,22 @@ def sim(sim_params):
             reached_goal[1] = True
             logs.append(f"Reached goal 2 at {t:.3f} and x = {np.round(x_measured, 3)}")
         
-        if time_constraint and (cbf_constraint or similarity_angle_constraint):
-            last_switch_time = t
+        if time_constraint:
+            if (cbf_constraint or similarity_angle_constraint):
+                last_switch_time = t
 
-            if current_clf == CLFs[0]:
-                current_clf = CLFs[1]
-            elif current_clf == CLFs[1]:
-                current_clf = CLFs[0]
+                if current_clf == CLFs[0] and not reached_goal[1]:
+                    current_clf = CLFs[1]
+                elif current_clf == CLFs[1]  and not reached_goal[0]:
+                    current_clf = CLFs[0]
 
-            goal_switches.append((current_clf, k))
-            logs.append(f"Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+                goal_switches.append((current_clf, k))
+                logs.append(f"Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+            else:
+                smallest_clf = np.argmin(clf_values)
+                if smallest_clf != clf_values[current_clf - 1]:
+                    if not reached_goal[smallest_clf]:
+                        current_clf = smallest_clf+1
 
         if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
             current_clf = CLFs[1]
