@@ -23,7 +23,7 @@ def randomized_sim_params(seed=None):
 
     # Simulation params (not randomized)
     dt = 0.1
-    N = 10000
+    N = 2000
     clf_slack_penalty = 10.0
     safe_radius = 0.1
     clf_gain = 10.0
@@ -99,11 +99,11 @@ def fixed_sim_params():
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-2.0, -1.0])
+    x_true = 5*np.array([-2.0, 0.0]) 
     u_opt = np.zeros(2)
-    goal1 = np.array([0.0, 2.0])
-    goal2 = np.array([-2.0, 2.0])
-    obstacle = np.array([-1.0, 0.0])
+    goal1 = 5*np.array([-0.5, 1.5])
+    goal2 = 5*np.array([-1.0, 1.0])
+    obstacle = 5*np.array([-0.5, 0.5])
 
     # --- Wrap everything ---
     sim_params = {
@@ -340,11 +340,11 @@ def sim(sim_params):
 
         if not reached_goal[0] and V1 <= clf_completion_threshold:
             reached_goal[0] = True
-            logs.append(f"Reached goal 1 at {t:.3f}")
+            logs.append(f"Reached goal 1 at {t:.3f} and x = {np.round(x_measured, 3)}")
 
         if not reached_goal[1] and V2 <= clf_completion_threshold:
             reached_goal[1] = True
-            logs.append(f"Reached goal 2 at {t:.3f}")
+            logs.append(f"Reached goal 2 at {t:.3f} and x = {np.round(x_measured, 3)}")
         
         if time_constraint and (cbf_constraint or similarity_angle_constraint):
             last_switch_time = t
