@@ -84,7 +84,7 @@ def randomized_sim_params(seed=None):
     clf_completion_threshold = 0.1
     similarity_angle_threshold = 0.1
 
-    x_true, goal1, goal2, obstacle = random_unique_points(safe_radius, -2.5, 2.5) # This function will automatically use the seed defined above
+    x_true, goal1, goal2, obstacle = random_unique_points(safe_radius, -1.0, 1.0) # This function will automatically use the seed defined above
     u_opt = np.zeros(2)
 
     # --- Pack everything ---
@@ -417,17 +417,17 @@ def sim(sim_params, case):
                             goal_switches[k] = current_clf
                             logs.append(f"[Smallest_CLF] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
-            if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
-                current_clf = CLFs[1]
+        if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
+            current_clf = CLFs[1]
 
-                goal_switches[k] = current_clf
-                logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+            goal_switches[k] = current_clf
+            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
-            elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
-                current_clf = CLFs[0]
+        elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
+            current_clf = CLFs[0]
 
-                goal_switches[k] = current_clf
-                logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+            goal_switches[k] = current_clf
+            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
         if current_clf == CLFs[0]:
             V = V1
@@ -532,6 +532,6 @@ if __name__ == "__main__":
     RUN_BATCH = True   # set False to run single experiment
 
     if RUN_BATCH:
-        batch(N=5, case="no_switch")
+        batch(N=500, case="no_switch")
     else:
         main(case = "cos_sim")
