@@ -95,12 +95,15 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
         y_seg = y[start_idx:end_idx + 1]
 
         POINT_SPACING = 20 # How many points to skip in trajectory for plotting
-        if POINT_SPACING == 0:
-            x_sampled = x_seg
-            y_sampled = y_seg
-        else:
-            x_sampled = x_seg[::POINT_SPACING]
-            y_sampled = y_seg[::POINT_SPACING]
+
+        # dynamic spacing (This ensures the quiver trajectory doesn't contain any missing elements (gaps))
+        spacing = POINT_SPACING
+        while spacing > 1 and len(x_seg[::spacing]) < 2:
+            spacing -= 1
+
+        # Now safely sample
+        x_sampled = x_seg[::spacing]
+        y_sampled = y_seg[::spacing]
 
         x_diff = np.diff(x_sampled)
         y_diff = np.diff(y_sampled)
