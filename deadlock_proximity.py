@@ -1,8 +1,6 @@
 from jax import jit, grad
 import jax.numpy as jnp
-from functools import partial
 
-@jit
 def scaled_projection_func(v):
     """
     v: any vector
@@ -18,6 +16,7 @@ def scaled_projection_func(v):
     # results in a scalar.
     return norm_squared * jnp.eye(len(v)) - jnp.outer(v, v) 
 
+scaled_projection_func = jit(scaled_projection_func, backend='cpu')
 
 # @jit
 def prox_func(x, Q, clf, f, g, grad_h):
