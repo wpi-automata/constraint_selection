@@ -13,7 +13,50 @@ from plot_utils import ExperimentData, generate_plots
 import random
 import os
 
-np.set_printoptions(precision=3, suppress=True) # for converting np arrays to string
+np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
+
+def random_unique_points(min_dist=0.5, low=-5.0, high=5.0):
+    """
+    Returns 4 2D points (4x2 np.array) that are unique and separated by min distances.
+
+    Args:
+        min_dist (float, optional): Minimum distance between each point pair. Defaults to 0.5.
+        low (float, optional): Lowest x/y value. Defaults to -5.0.
+        high (float, optional): Highest x/y value. Defaults to 5.0.
+
+    Returns:
+        np.array: 4x2 array, each row corresponds to a point.
+    """
+
+    while True:
+        pts = np.random.uniform(low, high, size=(4, 2))
+
+        # Compute pairwise distances
+        diff = (pts[:, np.newaxis, :] - pts[np.newaxis, :, :])
+        # diff shape:
+        # pts[:, None, :]  has shape (N, 1, D)
+        # pts[None, :, :]  has shape (1, N, D)
+        # Broadcasting → result has shape (N, N, D)
+        # Each entry in diff is now a 2-D vector: 
+        # [x_i - x_j,  y_i - y_j]
+
+        diff_squared_sum = (diff**2).sum(axis=2)
+        # This squares the coordinate difference and sums them along the row
+
+        d2 = np.sqrt(diff_squared_sum) # Euclidean distance for each point pair
+        # Example for N = 4:
+        # d2 =
+        # [[0,      d01,   d02,   d03],
+        #  [d10,      0,   d12,   d13],
+        #  [d20,    d21,     0,   d23],
+        #  [d30,    d31,   d32,     0]]
+
+        # ignore diagonal (distance to itself = 0) -> setting to inf automatically ensures min dist requirement is met
+        np.fill_diagonal(d2, np.inf)
+
+        # check minimum distance constraint
+        if np.all(d2 >= min_dist**2):
+            return pts
 
 def randomized_sim_params(seed=None):
 
@@ -21,34 +64,28 @@ def randomized_sim_params(seed=None):
         np.random.seed(seed)
         random.seed(seed)
 
-    # Simulation params (not randomized)
+    # --- Simulation parameters ---
     dt = 0.1
-    N = 2000
-    clf_slack_penalty = 10.0
+    N = 1000
+    clf_slack_penalty = 1.0
     safe_radius = 0.1
     clf_gain = 10.0
     cbf_gain = 1.0
-    U_MAX = 0.01 * jnp.array([1.0, 1.0])
+    U_MAX = 0.01*jnp.array([1.0, 1.0])
     m = len(U_MAX)
     var_dim = m + 1
-    
-    last_switch_time = 0.0
-    u_opt = np.zeros(2)
 
     dynamics = SimpleDynamics()
 
-    # --- Randomize thresholds ---
-    safe_radius = random.uniform(0.05, 0.2)               # range: 0.05–0.2
-    min_dwell_time_threshold = random.uniform(2.0, 6.0)   # range: 2–6 seconds
-    cbf_threshold = random.uniform(1e-4, 5e-4)            # range: 1e-4–5e-4
-    clf_completion_threshold = random.uniform(0.05, 0.2)  # range: 0.05–0.2
-    similarity_angle_threshold = random.uniform(0.05, 0.2) # range: 0.05–0.2
+    # --- Thresholds ---
+    min_dwell_time_threshold = 4.0
+    last_switch_time = 0.0
+    cbf_threshold = 0.00025
+    clf_completion_threshold = 0.1
+    similarity_angle_threshold = 0.1
 
-    # --- Randomize positions ---
-    x_true = np.random.uniform(-3.0, 3.0, size=2)         # range: [-3, 3] for each axis
-    goal1  = np.random.uniform(-3.0, 3.0, size=2)
-    goal2  = np.random.uniform(-3.0, 3.0, size=2)
-    obstacle = np.random.uniform(-3.0, 3.0, size=2)
+    x_true, goal1, goal2, obstacle = random_unique_points(safe_radius, -2.5, 2.5) # This function will automatically use the seed defined above
+    u_opt = np.zeros(2)
 
     # --- Pack everything ---
     randomized_params = {
@@ -80,7 +117,7 @@ def randomized_sim_params(seed=None):
 def fixed_sim_params():
     # --- Simulation parameters ---
     dt = 0.1
-    N = 5*2000
+    N = 2000
     clf_slack_penalty = 1.0
     safe_radius = 0.1
     clf_gain = 10.0
@@ -99,10 +136,10 @@ def fixed_sim_params():
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = 5*np.array([-1.5, 0.5])
-    goal1 = 5*np.array([-0.5, 1.5])
-    goal2 = 5*np.array([-1.0, 1.0])
-    obstacle = 5*np.array([-2.0, 0.0])
+    x_true = np.array([0.488, 2.152])
+    goal1 = np.array([1.028, 0.449])
+    goal2 = np.array([-0.763,  1.459])
+    obstacle = np.array([-0.624,  3.918])
     u_opt = np.zeros(2)
 
     # --- Wrap everything ---
@@ -131,7 +168,7 @@ def fixed_sim_params():
 
     return sim_params
 
-def sim(sim_params):
+def sim(sim_params, case):
 
     (
         dt, N, clf_slack_penalty, safe_radius,
@@ -337,10 +374,6 @@ def sim(sim_params):
             grad_V_value = grad_V1
             similarity_angle = D1
 
-        time_constraint = t - last_switch_time >= min_dwell_time_threshold
-        cbf_constraint = h <= cbf_threshold
-        similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
-
         g_list.append(dynamics.g(x_measured))
         L_f_h_list.append(L_f_h)
         L_g_h_list.append(L_g_h)
@@ -352,37 +385,49 @@ def sim(sim_params):
         if not reached_goal[1] and V2 <= clf_completion_threshold:
             reached_goal[1] = True
             logs.append(f"Reached goal 2 at {t:.3f} and x = {np.round(x_measured, 3)}")
-        
-        if time_constraint:
-            if (cbf_constraint or similarity_angle_constraint):
-                last_switch_time = t
 
-                if current_clf == CLFs[0] and not reached_goal[1]:
-                    current_clf = CLFs[1]
-                elif current_clf == CLFs[1]  and not reached_goal[0]:
-                    current_clf = CLFs[0]
+        if not case == "no_switch":
+
+            time_constraint = t - last_switch_time >= min_dwell_time_threshold
+
+            cbf_constraint = h <= cbf_threshold
+            similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
+
+            if case == "switch":
+                combined_condition = cbf_constraint
+            elif case == "cos_sim":
+                combined_condition = cbf_constraint and similarity_angle_constraint
+            
+            if time_constraint:
+                if combined_condition:
+                    last_switch_time = t
+
+                    if current_clf == CLFs[0] and not reached_goal[1]:
+                        current_clf = CLFs[1]
+                    elif current_clf == CLFs[1]  and not reached_goal[0]:
+                        current_clf = CLFs[0]
+
+                    goal_switches[k] = current_clf
+                    logs.append(f"[CBF/Sim_Ang] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+                else:
+                    smallest_clf = np.argmin(clf_values)
+                    if smallest_clf != clf_values[current_clf - 1]:
+                        if not reached_goal[smallest_clf]:
+                            current_clf = int(smallest_clf) + 1
+                            goal_switches[k] = current_clf
+                            logs.append(f"[Smallest_CLF] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+
+            if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
+                current_clf = CLFs[1]
 
                 goal_switches[k] = current_clf
-                logs.append(f"[CBF/Sim] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
-            else:
-                smallest_clf = np.argmin(clf_values)
-                if smallest_clf != clf_values[current_clf - 1]:
-                    if not reached_goal[smallest_clf]:
-                        current_clf = int(smallest_clf) + 1
-                        goal_switches[k] = current_clf
-                        logs.append(f"[Smallest_CLF] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+                logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
-        if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
-            current_clf = CLFs[1]
+            elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
+                current_clf = CLFs[0]
 
-            goal_switches[k] = current_clf
-            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
-
-        elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
-            current_clf = CLFs[0]
-
-            goal_switches[k] = current_clf
-            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+                goal_switches[k] = current_clf
+                logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
         if current_clf == CLFs[0]:
             V = V1
@@ -454,8 +499,7 @@ def sim(sim_params):
 
     return exp_data, logs
 
-
-def batch(N=5):
+def batch(N=3, case="cos_sim"):
     base_dir = os.path.join(os.getcwd(), "Results")
     os.makedirs(base_dir, exist_ok=True)
 
@@ -465,10 +509,10 @@ def batch(N=5):
         sim_params = randomized_sim_params(i)
 
         # --- Run simulation ---
-        exp_data, logs = sim(sim_params)
+        exp_data, logs = sim(sim_params, case)
 
         # --- Prepare output folder ---
-        exp_dir = os.path.join(base_dir, str(i))
+        exp_dir = os.path.join(base_dir, "batch", case, str(i))
         os.makedirs(exp_dir, exist_ok=True)
 
         # --- Generate and save plots ---
@@ -485,9 +529,9 @@ def main():
 
 if __name__ == "__main__":
 
-    RUN_BATCH = False   # set False to run single experiment
+    RUN_BATCH = True   # set False to run single experiment
 
     if RUN_BATCH:
-        batch()
+        batch(N=5, case="no_switch")
     else:
-        main()
+        main(case = "cos_sim")
