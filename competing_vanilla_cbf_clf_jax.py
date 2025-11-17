@@ -99,11 +99,11 @@ def fixed_sim_params():
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = 5*np.array([-2.0, 0.0]) 
-    u_opt = np.zeros(2)
+    x_true = 5*np.array([-1.5, 0.5])
     goal1 = 5*np.array([-0.5, 1.5])
     goal2 = 5*np.array([-1.0, 1.0])
-    obstacle = 5*np.array([-1.5, 0.5])
+    obstacle = 5*np.array([-2.0, 0.0])
+    u_opt = np.zeros(2)
 
     # --- Wrap everything ---
     sim_params = {
@@ -252,8 +252,8 @@ def sim(sim_params):
         similarity_angle = D1
 
     reached_goal = [False, False]
-    goal_switches = [(current_clf, 0)] # Stores selected goal, and sim iteration where goal was switched. Sim starts with goal 1 at initial location.
-
+    goal_switches = {}
+    goal_switches[0] = current_clf
 
     def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
         # QP Matrices
@@ -362,24 +362,26 @@ def sim(sim_params):
                 elif current_clf == CLFs[1]  and not reached_goal[0]:
                     current_clf = CLFs[0]
 
-                goal_switches.append((current_clf, k))
-                logs.append(f"Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+                goal_switches[k] = current_clf
+                logs.append(f"[CBF/Sim] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
             else:
                 smallest_clf = np.argmin(clf_values)
                 if smallest_clf != clf_values[current_clf - 1]:
                     if not reached_goal[smallest_clf]:
-                        current_clf = smallest_clf+1
+                        current_clf = int(smallest_clf) + 1
+                        goal_switches[k] = current_clf
+                        logs.append(f"[Smallest_CLF] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
         if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
             current_clf = CLFs[1]
 
-            goal_switches.append((current_clf, k))
+            goal_switches[k] = current_clf
             logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
         elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
             current_clf = CLFs[0]
 
-            goal_switches.append((current_clf, k))
+            goal_switches[k] = current_clf
             logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
 
         if current_clf == CLFs[0]:
@@ -422,11 +424,16 @@ def sim(sim_params):
             logs.append(f"Completion time: {t:.3f}")
             break
 
+    goal_switches_list = sorted(
+        [(goal_id, k) for k, goal_id in goal_switches.items()],
+        key=lambda x: x[1]  # sort by k
+    )
+
     exp_data = ExperimentData(
         x_traj=np.array(x_traj),
         goal1=goal1,
         goal2=goal2,
-        goal_switches=goal_switches,
+        goal_switches=goal_switches_list,
         obstacle=obstacle,
         safe_radius=safe_radius,
         end_iter=end_iter,
