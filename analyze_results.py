@@ -1,6 +1,132 @@
 import os
 import matplotlib.pyplot as plt
 
+import os
+import re
+
+def analyze_conflicts(parent_dir, cases):
+    # Regex that matches either a single float or array([ ... ])
+    conflict_pattern = re.compile(
+        r"'conflict'\s*:\s*(?:array\(\s*\[([^\]]+)\]\s*\)|([0-9.+-eE]+))"
+    )
+    # group(1) → contents inside array([ ... ])
+    # group(2) → single float match
+
+    results = {c: {} for c in cases}
+
+    for case in cases:
+        case_path = os.path.join(parent_dir, case)
+
+        if not os.path.isdir(case_path):
+            print(f"Warning: Case directory missing: {case_path}")
+            continue
+
+        for run_name in sorted(os.listdir(case_path)):
+            run_path = os.path.join(case_path, run_name)
+            param_path = os.path.join(run_path, "sim_params.txt")
+
+            if not os.path.isfile(param_path):
+                continue
+
+            try:
+                with open(param_path, "r") as f:
+                    text = f.read()
+            except Exception as e:
+                print(f"Error reading {param_path}: {e}")
+                continue
+
+            match = conflict_pattern.search(text)
+            if not match:
+                continue
+
+            if match.group(1):    # array([...]) case
+                vals = [float(v) for v in match.group(1).split(",")]
+                conflict_val = min(vals)   # choose lowest from array
+            else:
+                conflict_val = float(match.group(2))  # single value
+
+            results[case][run_name] = conflict_val
+
+    # Print summary
+    print("\n=== Conflict summary per case ===")
+    for case in cases:
+        case_data = results[case]
+
+        if not case_data:
+            print(f"{case}: No valid conflict values found.")
+            continue
+
+        # Only completed / parsed runs
+        valid_runs = {k: v for k, v in case_data.items() if v is not None}
+
+        if not valid_runs:
+            print(f"{case}: No valid conflict values found.")
+            continue
+
+        # find min and max
+        min_run = min(valid_runs, key=valid_runs.get)
+        max_run = max(valid_runs, key=valid_runs.get)
+
+        print(f"\nCase: {case}")
+        print(f"  Lowest conflict : {valid_runs[min_run]:.4f}  (run {min_run})")
+        print(f"  Highest conflict: {valid_runs[max_run]:.4f}  (run {max_run})")
+
+    return results
+
+
+def print_shortest_longest(results):
+    for case, runs in results.items():
+        # Filter out None values
+        valid = [(run, t) for run, t in runs.items() if t is not None]
+
+        print(f"\n=== {case} ===")
+
+        if not valid:
+            print("No completed runs.")
+            continue
+
+        # Sort by time
+        valid_sorted = sorted(valid, key=lambda x: x[1])
+
+        # Shortest
+        shortest_run, shortest_time = valid_sorted[0]
+
+        # Longest
+        longest_run, longest_time = valid_sorted[-1]
+
+        print(f"Shortest time: {shortest_time:.4f}  (run {shortest_run})")
+        print(f"Longest time : {longest_time:.4f}  (run {longest_run})")
+
+def align_valid_runs(results):
+    """
+    Keep only runs where ALL cases have a non-None completion time.
+    Return a dict-of-dicts in the SAME FORMAT as `results`.
+    """
+
+    cases = list(results.keys())
+
+    # Get intersection of run names
+    all_runs = None
+    for case in cases:
+        run_names = set(results[case].keys())
+        all_runs = run_names if all_runs is None else all_runs & run_names
+
+    # Filter to only runs where ALL cases have valid times
+    valid_runs = []
+    for run in all_runs:
+        if all(results[case].get(run) is not None for case in cases):
+            valid_runs.append(run)
+
+    # ---- Build aligned_results in same structure as `results` ----
+    aligned_results = {case: {} for case in cases}
+
+    for case in cases:
+        for run in valid_runs:
+            aligned_results[case][run] = results[case][run]
+
+    return aligned_results
+
+
 def plot_completion_times(results):
     """
     results: dict returned by extract_completion_times()
@@ -91,11 +217,15 @@ if __name__ == "__main__":
     cases = ["no_switch", "switch", "cos_sim"]
     # cases = ["switch", "cos_sim"]
     results = extract_completion_times(parent, cases)
+    analyze_conflicts(parent, cases)
+    print_shortest_longest(results)
 
-    print("\n=== Completion Times ===")
-    for case, runs in results.items():
-        print(f"\nCase: {case}")
-        for run_id, t in runs.items():
-            print(f"  {run_id}: {t}")
+    aligned_results = align_valid_runs(results)
 
-    plot_completion_times(results)
+    # print("\n=== Completion Times ===")
+    # for case, runs in aligned_results.items():
+    #     print(f"\nCase: {case}")
+    #     for run_id, t in runs.items():
+    #         print(f"  {run_id}: {t}")
+
+    plot_completion_times(aligned_results)
