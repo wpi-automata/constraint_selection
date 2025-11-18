@@ -15,14 +15,14 @@ import os
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
-def random_unique_points(min_dist=0.5, low=-5.0, high=5.0):
+def random_unique_points(min_dist, max_dist, low, high):
     """
     Returns 4 2D points (4x2 np.array) that are unique and separated by min distances.
 
     Args:
-        min_dist (float, optional): Minimum distance between each point pair. Defaults to 0.5.
-        low (float, optional): Lowest x/y value. Defaults to -5.0.
-        high (float, optional): Highest x/y value. Defaults to 5.0.
+        min_dist (float, optional): Minimum distance between each point pair.
+        low (float, optional): Lowest x/y value.
+        high (float, optional): Highest x/y value.
 
     Returns:
         np.array: 4x2 array, each row corresponds to a point.
@@ -54,9 +54,17 @@ def random_unique_points(min_dist=0.5, low=-5.0, high=5.0):
         # ignore diagonal (distance to itself = 0) -> setting to inf automatically ensures min dist requirement is met
         np.fill_diagonal(d2, np.inf)
 
-        # check minimum distance constraint
-        if np.all(d2 >= min_dist**2):
-            return pts
+        # Only check the last row (distances from last point to all others)
+        d_last = d2[-1, :-1]   # exclude diagonal entry
+
+        # x_init, goal1 and goal2 should be min_dist away from obstacle. However, only one of them needs to be "near-enough" the obstacle for a high-conflict scenario:
+        valid_min = np.all(d_last >= min_dist**2)   # all >= min distance
+        valid_max = np.any(d_last <= max_dist**2)   # at least one <= max distance
+
+        if valid_min and valid_max:
+            max_hits = d_last[d_last <= max_dist**2]
+            print(max_hits)
+            return pts, max_hits
 
 def randomized_sim_params(seed=None):
 
@@ -68,7 +76,7 @@ def randomized_sim_params(seed=None):
     dt = 0.1
     N = 1000
     clf_slack_penalty = 1.0
-    safe_radius = 0.1
+    safe_radius = 0.5
     clf_gain = 10.0
     cbf_gain = 1.0
     U_MAX = 0.01*jnp.array([1.0, 1.0])
@@ -84,7 +92,8 @@ def randomized_sim_params(seed=None):
     clf_completion_threshold = 0.1
     similarity_angle_threshold = 0.1
 
-    x_true, goal1, goal2, obstacle = random_unique_points(safe_radius, -1.0, 1.0) # This function will automatically use the seed defined above
+    pts, conflict = random_unique_points(min_dist=safe_radius, max_dist=1.1, low=-3.0, high=3.0) # This function will automatically use the seed defined above
+    x_true, goal1, goal2, obstacle = pts
     u_opt = np.zeros(2)
 
     # --- Pack everything ---
@@ -110,6 +119,7 @@ def randomized_sim_params(seed=None):
         "goal1": goal1,
         "goal2": goal2,
         "obstacle": obstacle,
+        "conflict": conflict
     }
 
     return randomized_params
@@ -532,6 +542,6 @@ if __name__ == "__main__":
     RUN_BATCH = True   # set False to run single experiment
 
     if RUN_BATCH:
-        batch(N=500, case="no_switch")
+        batch(N=500, case="switch")
     else:
         main(case = "cos_sim")
