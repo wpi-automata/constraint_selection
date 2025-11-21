@@ -108,12 +108,10 @@ def sim(sim_params, case):
     similarity_angle = None
 
     CLFs = [1, 2]
-    current_clf = 1
     v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values(x_true, u_opt)
 
-    clf_values = np.zeros(2)
-    clf_values[0] = V1
-    clf_values[1] = V2
+    clf_values = np.array([V1, V2])
+    reached_goal = [False, False]
 
     D1 = signed_prox_func(x_true, 
                 clf=fixed_goal_clf1,
@@ -138,7 +136,24 @@ def sim(sim_params, case):
         grad_V_value = grad_V1
         similarity_angle = D1
 
-    reached_goal = [False, False]
+    combined_condition = False
+
+    cbf_constraint = h <= cbf_threshold
+    similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
+
+    if case == "barrier":
+        combined_condition = cbf_constraint
+    elif case == "cos_sim":
+        combined_condition = similarity_angle_constraint
+    elif case == "mixed":
+        combined_condition = cbf_constraint or similarity_angle_constraint
+    
+    if combined_condition:
+        if current_clf == CLFs[0] and not reached_goal[1]:
+            current_clf = CLFs[1]
+        elif current_clf == CLFs[1]  and not reached_goal[0]:
+            current_clf = CLFs[0]
+
     goal_switches = {}
     goal_switches[0] = current_clf
 
@@ -263,8 +278,7 @@ def sim(sim_params, case):
                     logs.append(f"[CBF/Sim_Ang] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
                 else:
                     smallest_clf = np.argmin(clf_values)
-                    if smallest_clf != clf_values[current_clf - 1]:
-                        if not reached_goal[smallest_clf]:
+                    if smallest_clf != clf_values[current_clf - 1] and not reached_goal[smallest_clf]:
                             current_clf = int(smallest_clf) + 1
                             goal_switches[k] = current_clf
                             logs.append(f"[Smallest_CLF] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
@@ -384,6 +398,8 @@ if __name__ == "__main__":
     RUN_BATCH = True   # set False to run single experiment
 
     if RUN_BATCH:
-        batch(N=5, case="cos_sim") # no_switch, barrier, cos_sim, mixed
+        for case in ["no_switch", "barrier", "cos_sim", "mixed"]:
+            print(f"------- Case ------- {case}")
+            batch(N=5, case=case) # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim")

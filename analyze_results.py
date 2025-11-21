@@ -1,5 +1,6 @@
 import os
 import matplotlib.pyplot as plt
+from pathlib import Path
 
 import os
 import re
@@ -213,8 +214,8 @@ def extract_completion_times(parent_dir, cases):
 
 
 if __name__ == "__main__":
-    parent = "/home/rwalia/Projects/automata_lab/constraint_selection/Results/batch"  # ← change this
-    cases = ["no_switch", "switch", "cos_sim"]
+    parent = str(Path.home() / "Projects/automata_lab/constraint_selection/Results/batch")  # ← change this
+    cases = ["no_switch", "barrier", "cos_sim", "mixed"]
     # cases = ["switch", "cos_sim"]
     results = extract_completion_times(parent, cases)
     analyze_conflicts(parent, cases)
