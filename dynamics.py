@@ -239,7 +239,7 @@ class UnicyleDynamics:
 
 
 class DubinsMultCtrlDynamics:
-    """2D Dubins Car Model with constant velocity and control over heading rate."""
+    """2D Dubins Car Model with control over velocity and heading rate."""
 
     def __init__(self, Q=None):
         self.name = "Dubins Dynamics"

@@ -1,5 +1,5 @@
 
-from dynamics import SimpleDynamics
+from dynamics import SimpleDynamics, DubinsMultCtrlDynamics
 import numpy as np
 import random
 import jax.numpy as jnp
@@ -72,7 +72,7 @@ def randomized_sim_params(seed=None):
     m = len(U_MAX)
     var_dim = m + 1
 
-    dynamics = SimpleDynamics()
+    dynamics = DubinsMultCtrlDynamics() # SimpleDynamics()
 
     # --- Thresholds ---
     min_dwell_time_threshold = 4.0
@@ -82,7 +82,8 @@ def randomized_sim_params(seed=None):
     similarity_angle_threshold = 0.1
 
     pts, conflict = random_unique_points(min_dist=safe_radius, max_dist=0.6, low=-3.0, high=3.0) # This function will automatically use the seed defined above
-    x_true, goal1, goal2, obstacle = pts
+    init_pos, goal1, goal2, obstacle = pts
+    x_true = np.concatenate([init_pos, np.zeros(2)]) # can later change to initialize angle such that it starts of facing the goal
     u_opt = np.zeros(2)
 
     # --- Pack everything ---

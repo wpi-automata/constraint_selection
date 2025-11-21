@@ -236,7 +236,7 @@ def clf_1D_doubleint(state, goal):
 
 # CBF: h(x) = ||x - obstacle||^2 - safe_radius^2
 def vanilla_cbf_circle(x, obstacle, safe_radius):
-    return jnp.linalg.norm(x - obstacle) ** 2 - safe_radius**2
+    return jnp.linalg.norm(x[:2] - obstacle) ** 2 - safe_radius ** 2
 
 def vanilla_cbf_wall(state, obstacle):
     return obstacle[0] - state[0]
