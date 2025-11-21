@@ -243,10 +243,12 @@ def sim(sim_params, case):
             cbf_constraint = h <= cbf_threshold
             similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
 
-            if case == "switch":
+            if case == "barrier":
                 combined_condition = cbf_constraint
             elif case == "cos_sim":
-                combined_condition = cbf_constraint and similarity_angle_constraint
+                combined_condition = similarity_angle_constraint
+            elif case == "mixed":
+                combined_condition = cbf_constraint or similarity_angle_constraint
             
             if time_constraint:
                 if combined_condition:
@@ -382,6 +384,6 @@ if __name__ == "__main__":
     RUN_BATCH = True   # set False to run single experiment
 
     if RUN_BATCH:
-        batch(N=5, case="no_switch")
+        batch(N=5, case="cos_sim") # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim")

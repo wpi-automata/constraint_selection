@@ -18,7 +18,7 @@ def random_unique_points(min_dist, max_dist, low, high):
     """
 
     while True:
-        pts = np.random.uniform(low, high, size=(4, 2))
+        pts = np.random.uniform(low, high, size=(4, 2)) # x_true, goal1, goal2, obstacle
 
         # Compute pairwise distances
         diff = (pts[:, np.newaxis, :] - pts[np.newaxis, :, :])
@@ -40,18 +40,18 @@ def random_unique_points(min_dist, max_dist, low, high):
         #  [d20,    d21,     0,   d23],
         #  [d30,    d31,   d32,     0]]
 
-        # ignore diagonal (distance to itself = 0) -> setting to inf automatically ensures min dist requirement is met
-        np.fill_diagonal(d2, np.inf)
-
-        # Only check the last row (distances from last point to all others)
+        # Only 1st elements of last row (distances from obstacle to all others)
         d_last = d2[-1, :-1]   # exclude diagonal entry
 
+        # Only extract d31 and d32 (distances of obstacle from goal 1 and goal 2)
+        d_last_mid = d_last[1:] 
+
         # x_init, goal1 and goal2 should be min_dist away from obstacle. However, only one of them needs to be "near-enough" the obstacle for a high-conflict scenario:
-        valid_min = np.all(d_last >= min_dist**2)   # all >= min distance
-        valid_max = np.any(d_last <= max_dist**2)   # at least one <= max distance
+        valid_min = np.all(d_last >= min_dist)   # all >= min distance
+        valid_max = np.any(d_last_mid <= max_dist)   # at least one <= max distance
 
         if valid_min and valid_max:
-            max_hits = d_last[d_last <= max_dist**2]
+            max_hits = d_last[d_last <= max_dist]
             print(max_hits)
             return pts, max_hits
 
@@ -81,7 +81,7 @@ def randomized_sim_params(seed=None):
     clf_completion_threshold = 0.1
     similarity_angle_threshold = 0.1
 
-    pts, conflict = random_unique_points(min_dist=safe_radius, max_dist=0.5, low=-3.0, high=3.0) # This function will automatically use the seed defined above
+    pts, conflict = random_unique_points(min_dist=safe_radius, max_dist=0.6, low=-3.0, high=3.0) # This function will automatically use the seed defined above
     x_true, goal1, goal2, obstacle = pts
     u_opt = np.zeros(2)
 
