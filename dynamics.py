@@ -276,7 +276,7 @@ class DubinsMultCtrlDynamics:
             [0, 0],  # No control influence on x
             [0, 0],  # No control influence on y
             [1, 0],  # v_dot
-            [0, 1]   # theta_dot
+            [0, 2]   # theta_dot
         ])
 
     def x_dot(self, x, u):

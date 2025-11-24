@@ -171,9 +171,9 @@ def vanilla_clf_dubins_2D(state, goal):
 
     theta_err = theta - theta_d
 
-    alpha = 10.0
-    beta = 10.0
-    gamma = 0.05
+    alpha = 1.0
+    beta = 1.0
+    gamma = 1.0
 
     V = alpha*(x - x_d)**2 + beta*(y - y_d)**2 + gamma*theta_err**2
 
@@ -236,7 +236,7 @@ def clf_1D_doubleint(state, goal):
 
 # CBF: h(x) = ||x - obstacle||^2 - safe_radius^2
 def vanilla_cbf_circle(x, obstacle, safe_radius):
-    return jnp.linalg.norm(x[:2] - obstacle) ** 2 - safe_radius ** 2
+    return jnp.linalg.norm(x[:2] - obstacle) - safe_radius
 
 def vanilla_cbf_circle_higher_order(x, obstacle, safe_radius, cbf_gain, dynamics):
     """

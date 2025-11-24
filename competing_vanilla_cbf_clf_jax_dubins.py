@@ -169,20 +169,20 @@ def sim(sim_params, case):
         
         A = jnp.vstack([
             jnp.concatenate((L_g_V, jnp.array([-1.0])))[None, :],
-            # jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :], # LHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
+            jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :], # LHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
             jnp.eye(var_dim)
         ])
     
         u = jnp.hstack([
             (-L_f_V - clf_gain * V).squeeze(),
-            # (rhs).squeeze(), # RHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
+            (rhs).squeeze(), # RHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
             U_MAX, 
             jnp.inf # no upper limit on slack
         ])
 
         l = jnp.hstack([
             -jnp.inf, # No lower limit on CLF condition
-            # -jnp.inf, # No lower limit on CBF condition
+            -jnp.inf, # No lower limit on CBF condition
             -U_MAX,
             0.0 # slack can't be negative
         ])
@@ -404,4 +404,4 @@ if __name__ == "__main__":
             print(f"------- Case ------- {case}")
             batch(N=1, case=case) # no_switch, barrier, cos_sim, mixed
     else:
-        main(case = "no_sim")
+        main(case = "cos_sim")

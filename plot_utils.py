@@ -94,7 +94,7 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
         x_seg = x[start_idx:end_idx + 1]
         y_seg = y[start_idx:end_idx + 1]
 
-        POINT_SPACING = 20 # How many points to skip in trajectory for plotting
+        POINT_SPACING = 1 # How many points to skip in trajectory for plotting
 
         # dynamic spacing (This ensures the quiver trajectory doesn't contain any missing elements (gaps))
         spacing = POINT_SPACING
@@ -116,6 +116,7 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
                 angles='xy', scale_units='xy',
                 scale=1.0, color=color,
                 #    width=0.01, headwidth=6, headlength=10, headaxislength=12,
+                width = 0.0025,
                 label=f"Trajectory (Goal {goal_id})")
 
     # Plot safety information
@@ -164,17 +165,6 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     # ax3.set_title("Velocity Components and 2-Norm")
     # ax3.legend(loc="best")
     # ax3.grid()
-
-    # # --- Subplot 4: u_opt ---
-    # u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
-
-    # ax4.plot(time, u_opt_array[:, 0], label="x_dot")
-    # ax4.plot(time, u_opt_array[:, 1], label="y_dot")
-    # ax4.set_xlabel("Time (s)")
-    # ax4.set_ylabel("Control input")
-    # ax4.set_title("Optimal control inputs over time")
-    # ax4.legend(loc="best")
-    # ax4.grid(True)
 
     fig.suptitle("System Trajectory and Control Values")
 
@@ -242,6 +232,30 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
 
     # Optional: remove global legend since each subplot now has its own
     fig_gv.suptitle("∇h(x), ∇V(x), and θ over Time (Color-Coded by Active CLF)")
+
+    ### Third Figure
+
+    u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
+
+    # Create one figure with 2 rows, 1 column
+    fig_u, (ax_v, ax_th) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
+
+    # --- Subplot 1: v ---
+    ax_v.plot(time, u_opt_array[:, 0], label="v")
+    ax_v.set_ylabel("v")
+    ax_v.set_title("Linear velocity over time")
+    ax_v.legend(loc="best")
+    ax_v.grid(True)
+
+    # --- Subplot 2: theta ---
+    ax_th.plot(time, u_opt_array[:, 1], label=r"$\theta$")
+    ax_th.set_xlabel("Time (s)")
+    ax_th.set_ylabel(r"$\theta$")
+    ax_th.set_title("Angular velocity over time")
+    ax_th.legend(loc="best")
+    ax_th.grid(True)
+
+    plt.tight_layout()
     
     if save:
         # --- Ensure "Results" folder exists in current directory ---
