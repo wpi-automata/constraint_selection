@@ -12,7 +12,7 @@ from deadlock_proximity import prox_func, signed_prox_func
 
 from plot_utils import ExperimentData, generate_plots
 
-from controls import vanilla_cbf_circle as cbf
+from controls import vanilla_cbf_circle_higher_order as cbf
 from controls import vanilla_clf_dubins_2D as clf
 from sensor import ubiased_noisy_sensor as sensor
 
@@ -65,7 +65,7 @@ def sim(sim_params, case):
     data["V2"] = []
     data["CBF"] = []
 
-    x_traj.append(x_true)
+    x_traj.append(x_true[:2])
 
     grad_V = grad(clf, argnums=0) # ∇V(x)
     grad_h = grad(cbf, argnums=0) # ∇h(x) 
@@ -93,22 +93,11 @@ def sim(sim_params, case):
         L_g_V2 = jnp.dot(grad_V2_x.T, dynamics.g(x))
 
         # Compute CBF components based on belief (x)
-        h = cbf(x, obstacle, safe_radius)
-        grad_h_x = grad_h(x, obstacle, safe_radius)
-       
-        L_f_h = lambda x: jnp.reshape(grad_h(x, obstacle, safe_radius) @ dynamics.f(x), ())
-        L_g_h = lambda x: grad_h(x, obstacle, safe_radius) @ dynamics.g(x)
+        h, Lg_Lf_h, rhs, grad_h_x = cbf(x, obstacle, safe_radius, cbf_gain, dynamics)
 
-        Lf_2_h = grad(L_f_h)(x) @ dynamics.f(x)
-        Lg_Lf_h = grad(L_f_h)(x) @ dynamics.g(x)
+        return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs
 
-        return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h(x), L_g_h(x), grad_V1_x, grad_V2_x, grad_h_x, Lf_2_h, Lg_Lf_h
-
-
-    TODO: 
-            1. Implement h_b_r2_RHS for circle cbf
-            2. Return Lf_2_h and Lg_Lf_h to the QP function
-            3. Change code throughout to accomodate extra dimensions in state (v, theta)
+            # 3. Change code throughout to accomodate extra dimensions in state (v, theta)
 
     # In the beginning, select the CLF that's easier to reach
     V = None
@@ -118,7 +107,7 @@ def sim(sim_params, case):
     similarity_angle = None
 
     CLFs = [1, 2]
-    v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values(x_true, u_opt)
+    v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, grad_V1, grad_V2, grad_h_x, h, Lg_Lf_h, rhs = get_function_values(x_true, u_opt)
 
     clf_values = np.array([V1, V2])
     reached_goal = [False, False]
@@ -167,29 +156,33 @@ def sim(sim_params, case):
     goal_switches = {}
     goal_switches[0] = current_clf
 
-    def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
+    def solve_qp(V, L_f_V, L_g_V, h, Lg_Lf_h, rhs):
         # QP Matrices
         Q = jnp.eye(var_dim)
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
 
-        c = jnp.zeros(3)  # No linear cost term (nominal control is accounted for in CLFs)
+        v_nom = U_MAX[0]
+        theta_nom = 0.0  
+        u_nom = jnp.array([v_nom, theta_nom])
+
+        c = jnp.append(-2.0*u_nom.flatten(), 0.0) # for no u_nom, set linear cost c = jnp.zeros(3) 
         
         A = jnp.vstack([
             jnp.concatenate((L_g_V, jnp.array([-1.0])))[None, :],
-            jnp.concatenate((-L_g_h, jnp.array([0.0])))[None, :],
+            # jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :], # LHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
             jnp.eye(var_dim)
         ])
     
         u = jnp.hstack([
             (-L_f_V - clf_gain * V).squeeze(),
-            (L_f_h.squeeze() + cbf_gain * h).squeeze(), # CBF constraint
+            # (rhs).squeeze(), # RHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
             U_MAX, 
             jnp.inf # no upper limit on slack
         ])
 
         l = jnp.hstack([
             -jnp.inf, # No lower limit on CLF condition
-            -jnp.inf, # No lower limit on CBF condition
+            # -jnp.inf, # No lower limit on CBF condition
             -U_MAX,
             0.0 # slack can't be negative
         ])
@@ -208,9 +201,9 @@ def sim(sim_params, case):
         t = k * dt
 
         # Get reading from sensor
-        x_measured = sensor(x_true, t, std=0.001)
+        x_measured = x_true # sensor(x_true, t, std=0.001)
 
-        v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_measured, u_opt)
+        v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, grad_V1, grad_V2, grad_h_x, h, Lg_Lf_h, rhs = get_function_values_cpu(x_measured, u_opt)
 
         clf_values[0] = V1
         clf_values[1] = V2
@@ -250,8 +243,8 @@ def sim(sim_params, case):
             similarity_angle = D1
 
         g_list.append(dynamics.g(x_measured))
-        L_f_h_list.append(L_f_h)
-        L_g_h_list.append(L_g_h)
+        # L_f_h_list.append(L_f_h)
+        # L_g_h_list.append(L_g_h)
 
         if not reached_goal[0] and V1 <= clf_completion_threshold:
             reached_goal[0] = True
@@ -323,18 +316,17 @@ def sim(sim_params, case):
         L_g_V_list.append(L_g_V)
         grad_V_list.append(grad_V_value)
         
-        sol = solve_qp_cpu(V, L_f_V, L_g_V,
-                        h, L_f_h, L_g_h)
+        sol = solve_qp_cpu(V, L_f_V, L_g_V, h, Lg_Lf_h, rhs)
 
         u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
         u_opt = jnp.clip(u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
 
         u_opt_list.append(u_opt)
         
-        x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
+        x_true = x_true + dt * dynamics.x_dot(x_true, u_opt)
 
         # Store for plotting
-        x_traj.append(x_true.copy())
+        x_traj.append(x_true[:2].copy())
         u_traj.append(u_opt)
         data["V1"].append(V1)
         data["V2"].append(V2)
@@ -398,18 +390,18 @@ def batch(N=3, case="cos_sim"):
 
     print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
 
-def main():
+def main(case):
     sim_params = fixed_sim_params()
-    exp_data, logs = sim(sim_params)
+    exp_data, logs = sim(sim_params, case)
     generate_plots(exp_data, logs, sim_params, save=False)
 
 if __name__ == "__main__":
 
-    RUN_BATCH = True   # set False to run single experiment
+    RUN_BATCH = False   # set False to run single experiment
 
     if RUN_BATCH:
         for case in ["no_switch", "barrier", "cos_sim", "mixed"]:
             print(f"------- Case ------- {case}")
-            batch(N=5, case=case) # no_switch, barrier, cos_sim, mixed
+            batch(N=1, case=case) # no_switch, barrier, cos_sim, mixed
     else:
-        main(case = "cos_sim")
+        main(case = "no_sim")

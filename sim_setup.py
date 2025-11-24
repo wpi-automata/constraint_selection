@@ -56,7 +56,6 @@ def random_unique_points(min_dist, max_dist, low, high):
             return pts, max_hits
 
 def randomized_sim_params(seed=None):
-
     if seed is not None:
         np.random.seed(seed)
         random.seed(seed)
@@ -68,7 +67,7 @@ def randomized_sim_params(seed=None):
     safe_radius = 0.5
     clf_gain = 10.0
     cbf_gain = 1.0
-    U_MAX = 0.01*jnp.array([1.0, 1.0])
+    U_MAX = 0.1*jnp.array([1.0, 1.0])
     m = len(U_MAX)
     var_dim = m + 1
 
@@ -117,16 +116,16 @@ def randomized_sim_params(seed=None):
 def fixed_sim_params():
     # --- Simulation parameters ---
     dt = 0.1
-    N = 2000
+    N = 200
     clf_slack_penalty = 1.0
-    safe_radius = 0.1
+    safe_radius = 0.5
     clf_gain = 10.0
     cbf_gain = 1.0
-    U_MAX = 0.01 * jnp.array([1.0, 1.0])
+    U_MAX = jnp.array([0.1, 15.0])
     m = len(U_MAX)
     var_dim = m + 1
 
-    dynamics = SimpleDynamics()
+    dynamics = DubinsMultCtrlDynamics() # SimpleDynamics()
 
     # --- Thresholds ---
     min_dwell_time_threshold = 4.0
@@ -136,10 +135,10 @@ def fixed_sim_params():
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([0.488, 2.152])
-    goal1 = np.array([1.028, 0.449])
-    goal2 = np.array([-0.763,  1.459])
-    obstacle = np.array([-0.624,  3.918])
+    x_true = np.array([-1.0, 0.0, 0.0, 0.0])
+    goal2 = np.array([0.0, 2.0])
+    goal1 = np.array([-2.0,  2.0])
+    obstacle = np.array([-1.0,  -1.0])
     u_opt = np.zeros(2)
 
     # --- Wrap everything ---
