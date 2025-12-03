@@ -388,18 +388,18 @@ def batch(N=3, case="cos_sim"):
 
     print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
 
-def main():
+def main(case):
     sim_params = fixed_sim_params()
-    exp_data, logs = sim(sim_params)
+    exp_data, logs = sim(sim_params, case)
     generate_plots(exp_data, logs, sim_params, save=False)
 
 if __name__ == "__main__":
 
-    RUN_BATCH = True   # set False to run single experiment
+    RUN_BATCH = False   # set False to run single experiment
 
     if RUN_BATCH:
         for case in ["no_switch", "barrier", "cos_sim", "mixed"]:
             print(f"------- Case ------- {case}")
-            batch(N=5, case=case) # no_switch, barrier, cos_sim, mixed
+            batch(N=25, case=case) # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim")
