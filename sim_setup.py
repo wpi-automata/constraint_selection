@@ -4,6 +4,14 @@ import numpy as np
 import random
 import jax.numpy as jnp
 
+def point_to_line_dist(P, A, B):
+    # A, B, P are (2,)
+    AB = B - A
+    AP = P - A
+    cross = abs(AB[0] * AP[1] - AB[1] * AP[0])
+    denom = np.linalg.norm(AB)
+    return cross / denom if denom > 0 else np.inf
+
 def random_unique_points(min_dist, max_dist, low, high):
     """
     Returns 4 2D points (4x2 np.array) that are unique and separated by min distances.
@@ -50,7 +58,20 @@ def random_unique_points(min_dist, max_dist, low, high):
         valid_min = np.all(d_last >= min_dist)   # all >= min distance
         valid_max = np.any(d_last_mid <= max_dist)   # at least one <= max distance
 
-        if valid_min and valid_max:
+        # ---- Perpendicular distance of obs from line-of-site to either goals ----
+        P = pts[3]   # obstacle
+        x_init  = pts[0]
+        goal1   = pts[1]
+        goal2   = pts[2]
+
+        # Perpendicular distances
+        d_perp_12 = point_to_line_dist(P, x_init, goal1)
+        d_perp_13 = point_to_line_dist(P, x_init, goal2)
+
+        # Must be at least min_dist from either lines
+        valid_perp = (d_perp_12 <= min_dist) or (d_perp_13 <= min_dist)
+
+        if valid_min and valid_max and valid_perp:
             max_hits = d_last[d_last <= max_dist]
             print(max_hits)
             return pts, max_hits
