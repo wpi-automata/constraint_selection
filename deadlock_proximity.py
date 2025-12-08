@@ -47,7 +47,7 @@ def prox_func(x, Q, clf, f, g, grad_h):
 
     return D
 
-# @jit
+@jit
 def similarity_angle(a, b):
     dot = jnp.dot(a, b)
     norm_a = jnp.linalg.norm(a)
