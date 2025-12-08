@@ -4,6 +4,7 @@ from tqdm import tqdm
 from functools import partial
 
 import jax.numpy as jnp
+from jax.scipy.stats import norm
 from jax import jit, grad
 from jaxopt import BoxOSQP as OSQP
 
@@ -113,11 +114,11 @@ def sim(sim_params, case):
     clf_values = np.array([V1, V2])
     reached_goal = [False, False]
 
-    D1 = signed_prox_func(x_true, 
+    D1 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_true, 
                 clf=fixed_goal_clf1,
                 grad_h = grad_h_x)
         
-    D2 = signed_prox_func(x_true, 
+    D2 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_true, 
             clf=fixed_goal_clf2,
             grad_h = grad_h_x)
 
@@ -205,11 +206,11 @@ def sim(sim_params, case):
         clf_values[0] = V1
         clf_values[1] = V2
 
-        D1 = signed_prox_func(x_measured, 
+        D1 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_measured, 
                 clf=fixed_goal_clf1,
                 grad_h = grad_h_x)
         
-        D2 = signed_prox_func(x_measured, 
+        D2 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_measured, 
                 clf=fixed_goal_clf2,
                 grad_h = grad_h_x)
         
@@ -395,7 +396,7 @@ def main(case):
 
 if __name__ == "__main__":
 
-    RUN_BATCH = True   # set False to run single experiment
+    RUN_BATCH = False # set False to run single experiment
 
     if RUN_BATCH:
         for case in ["no_switch", "barrier", "cos_sim", "mixed"]:
