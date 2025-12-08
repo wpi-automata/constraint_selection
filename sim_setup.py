@@ -86,7 +86,7 @@ def randomized_sim_params(seed=None):
     dt = 0.1
     N = 1000
     clf_slack_penalty = 1.0
-    safe_radius = 0.5
+    safe_radius = 0.1
     clf_gain = 10.0
     cbf_gain = 1.0
     U_MAX = 0.01*jnp.array([1.0, 1.0])
@@ -102,7 +102,7 @@ def randomized_sim_params(seed=None):
     clf_completion_threshold = 0.1
     similarity_angle_threshold = 0.1
 
-    pts, conflict = random_unique_points(min_dist=safe_radius, max_dist=0.6, low=-3.0, high=3.0) # This function will automatically use the seed defined above
+    pts, conflict = random_unique_points(min_dist=safe_radius, max_dist=0.2, low=-3.0, high=3.0) # This function will automatically use the seed defined above
     x_true, goal1, goal2, obstacle = pts
     u_opt = np.zeros(2)
 

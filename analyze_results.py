@@ -86,6 +86,8 @@ def print_shortest_longest(results):
             print("No completed runs.")
             continue
 
+        print(f"Completed: {(len(valid)/len(runs))*100}%")
+
         # Sort by time
         valid_sorted = sorted(valid, key=lambda x: x[1])
 

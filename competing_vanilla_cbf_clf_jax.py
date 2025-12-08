@@ -395,11 +395,11 @@ def main(case):
 
 if __name__ == "__main__":
 
-    RUN_BATCH = False   # set False to run single experiment
+    RUN_BATCH = True   # set False to run single experiment
 
     if RUN_BATCH:
         for case in ["no_switch", "barrier", "cos_sim", "mixed"]:
             print(f"------- Case ------- {case}")
-            batch(N=25, case=case) # no_switch, barrier, cos_sim, mixed
+            batch(N=500, case=case) # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim")
