@@ -79,6 +79,7 @@ def print_shortest_longest(results):
     for case, runs in results.items():
         # Filter out None values
         valid = [(run, t) for run, t in runs.items() if t is not None]
+        invalid = [run for run, t in runs.items() if t is None]
 
         print(f"\n=== {case} ===")
 
@@ -87,6 +88,7 @@ def print_shortest_longest(results):
             continue
 
         print(f"Completed: {(len(valid)/len(runs))*100}%")
+        print(f"  Incomplete runs: {invalid}")
 
         # Sort by time
         valid_sorted = sorted(valid, key=lambda x: x[1])
