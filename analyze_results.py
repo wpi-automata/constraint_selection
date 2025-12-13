@@ -6,6 +6,26 @@ import os
 import re
 
 def analyze_conflicts(parent_dir, cases):
+
+    """
+    Finds highest and lowest distance-based conflicts. 
+
+
+    Returns:
+        dictionary: Dictionary with conflicts stored as follows:
+
+                    results = 
+
+                    {'case_0': {'run_0': xx.xxx, 'run_1': xx.xxx, ..... 'run_N': xx.xxx},
+                     'case_1': {'run_0': xx.xxx, 'run_1': xx.xxx, ..... 'run_N': xx.xxx},
+                     .
+                     .
+                     .
+                     'case_N': {'run_0': xx.xxx, 'run_1': xx.xxx, ..... 'run_N': xx.xxx}
+                     }
+                    
+    """
+
     # Regex that matches either a single float or array([ ... ])
     conflict_pattern = re.compile(
         r"'conflict'\s*:\s*(?:array\(\s*\[([^\]]+)\]\s*\)|([0-9.+-eE]+))"
@@ -74,8 +94,26 @@ def analyze_conflicts(parent_dir, cases):
 
     return results
 
+def longest_shortest_runs(results):
+    """
+    Returns longest and shortest runs for all cases.
+    
+    Args:
+        results (dictionary): Dictionary containing longest/shortest runs for each cases, formatted as:
 
-def print_shortest_longest(results):
+                    results = 
+
+                    {'case_0': {'longest': xx.xxx, 'shortest': xx.xxx},
+                     'case_1': {'longest': xx.xxx, 'shortest': xx.xxx},
+                     .
+                     .
+                     .
+                     'case_N': {'longest': xx.xxx, 'shortest': xx.xxx}
+                     }
+    """
+
+    results = {c: {} for c in cases}
+
     for case, runs in results.items():
         # Filter out None values
         valid = [(run, t) for run, t in runs.items() if t is not None]
@@ -96,13 +134,19 @@ def print_shortest_longest(results):
         # Shortest
         shortest_run, shortest_time = valid_sorted[0]
 
+        results[case]["shortest"] = {shortest_run, shortest_time}
+
         # Longest
         longest_run, longest_time = valid_sorted[-1]
+
+        results[case]["longest"] = {longest_run, longest_time}
 
         print(f"Shortest time: {shortest_time:.4f}  (run {shortest_run})")
         print(f"Longest time : {longest_time:.4f}  (run {longest_run})")
 
-def align_valid_runs(results):
+    return results
+
+def get_valid_runs(results):
     """
     Keep only runs where ALL cases have a non-None completion time.
     Return a dict-of-dicts in the SAME FORMAT as `results`.
@@ -123,13 +167,13 @@ def align_valid_runs(results):
             valid_runs.append(run)
 
     # ---- Build aligned_results in same structure as `results` ----
-    aligned_results = {case: {} for case in cases}
+    valid_results = {case: {} for case in cases}
 
     for case in cases:
         for run in valid_runs:
-            aligned_results[case][run] = results[case][run]
+            valid_results[case][run] = results[case][run]
 
-    return aligned_results
+    return valid_results
 
 
 def plot_completion_times(results):
@@ -170,6 +214,40 @@ def plot_completion_times(results):
     plt.show()
 
 def extract_completion_times(parent_dir, cases):
+    """
+    Parses the batch results. Results are expected to be stored as follows: 
+
+        parent_dir
+        ├── case_name
+            ├── run#
+                ├── gradients_D.png
+                ├── sim_log.txt
+                ├── sim_params.txt
+                └── trajectory_metrics.png
+
+    Complete time (if present) is stored as the last line in sim_log.txt:
+
+        "Completion time: xx.xxx"
+    
+    If absent, the run did not complete in the set iteration limit.
+
+    Args:
+        parent_dir (string): Root dir where results are stored
+        cases (list(string)): list of case_name values
+
+    Returns:
+        dictionary: Completion times are stored as follows: 
+
+                results = 
+
+                    {'case_0': {'run_0': xx.xxx, 'run_1': xx.xxx, ..... 'run_N': xx.xxx},
+                     'case_1': {'run_0': xx.xxx, 'run_1': xx.xxx, ..... 'run_N': xx.xxx},
+                     .
+                     .
+                     .
+                     'case_N': {'run_0': xx.xxx, 'run_1': xx.xxx, ..... 'run_N': xx.xxx}
+                     }
+    """
     results = {c: {} for c in cases}
 
     for case in cases:
@@ -218,19 +296,12 @@ def extract_completion_times(parent_dir, cases):
 
 
 if __name__ == "__main__":
-    parent = str(Path.home() / "Projects/automata_lab/constraint_selection/Results/batch")  # ← change this
+    parent = str(Path.home() / "Projects/automata_lab/constraint_selection/Results/batch")
     cases = ["no_switch", "barrier", "cos_sim", "mixed"]
-    # cases = ["switch", "cos_sim"]
-    results = extract_completion_times(parent, cases)
-    analyze_conflicts(parent, cases)
-    print_shortest_longest(results)
+    
+    time_results = extract_completion_times(parent, cases)
+    distance_conflict_results = analyze_conflicts(parent, cases)
+    longest_shortest_results = longest_shortest_runs(time_results)
+    aligned_time_results = get_valid_runs(time_results)
 
-    aligned_results = align_valid_runs(results)
-
-    # print("\n=== Completion Times ===")
-    # for case, runs in aligned_results.items():
-    #     print(f"\nCase: {case}")
-    #     for run_id, t in runs.items():
-    #         print(f"  {run_id}: {t}")
-
-    plot_completion_times(aligned_results)
+    plot_completion_times(aligned_time_results)
