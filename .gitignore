@@ -6,3 +6,6 @@ __pycache__/
 
 # Ignore results
 Results
+
+# Ignore gifs
+*.gif

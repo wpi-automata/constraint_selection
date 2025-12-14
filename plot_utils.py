@@ -2,10 +2,11 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 from dataclasses import dataclass
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from pprint import pprint
 
 from matplotlib.animation import FuncAnimation
+from matplotlib.widgets import Button
 
 @dataclass
 class ExperimentData:
@@ -17,18 +18,20 @@ class ExperimentData:
     safe_radius: float
     end_iter: int
     dt: float
-    L_f_V_list: List
-    L_g_V_list: List
-    L_f_h_list: List
-    L_g_h_list: List
-    v_x_list: List
-    v_y_list: List
-    data: Dict[str, Any]
-    u_opt_list: List
-    grad_h_list: List
-    grad_V_list: List
-    g_list: List
-    D_list: List
+
+    # Optional analysis outputs
+    L_f_V_list: Optional[List] = None
+    L_g_V_list: Optional[List] = None
+    L_f_h_list: Optional[List] = None
+    L_g_h_list: Optional[List] = None
+    v_x_list: Optional[List] = None
+    v_y_list: Optional[List] = None
+    data: Optional[Dict[str, Any]] = None
+    u_opt_list: Optional[List] = None
+    grad_h_list: Optional[List] = None
+    grad_V_list: Optional[List] = None
+    g_list: Optional[List] = None
+    D_list: Optional[List] = None
 
 def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
 
@@ -280,32 +283,14 @@ def animate_patrol(
     safe_radius,
     goal_colors=None,
     interval_ms=30,
-    trail=False,
+    trail=True,
     figsize=(7, 7),
 ):
-    """
-    Animate x_traj (color-coded by goal_switches) and obs_traj (moving safety circle).
-
-    Args:
-        x_traj:    list/array of positions, each (2,), (2,1), or (1,2)
-        obs_traj:  list/array of positions, each (2,), (2,1), or (1,2)
-        goal1/2:   (2,) goal coordinates
-        goal_switches: list of (goal_id, start_idx), e.g. [(1,0),(2,350),...]
-        safe_radius: radius for obstacle safety circle
-        goal_colors: dict like {1:"blue",2:"green"} (defaults to that)
-        interval_ms: animation frame interval
-        trail: if True, keep full trail; else show only current point
-    Returns:
-        (fig, ax, anim)
-    """
     if goal_colors is None:
         goal_colors = {1: "blue", 2: "green"}
 
-    # --- to (T,2) ---
-    X = np.asarray(x_traj).reshape(len(x_traj), -1)
-    O = np.asarray(obs_traj).reshape(len(obs_traj), -1)
-    X = np.squeeze(X)[:, :2]
-    O = np.squeeze(O)[:, :2]
+    X = np.squeeze(np.asarray(x_traj).reshape(len(x_traj), -1))[:, :2]
+    O = np.squeeze(np.asarray(obs_traj).reshape(len(obs_traj), -1))[:, :2]
 
     T = min(len(X), len(O))
     X, O = X[:T], O[:T]
@@ -313,20 +298,18 @@ def animate_patrol(
     goal1 = np.asarray(goal1).reshape(-1)[:2]
     goal2 = np.asarray(goal2).reshape(-1)[:2]
 
-    # --- goal id per timestep from goal_switches ---
+    # goal id per timestep from goal_switches
     goal_id_per_t = np.zeros(T, dtype=int)
     for i, (gid, start) in enumerate(goal_switches):
         start = int(start)
         end = int(goal_switches[i + 1][1]) if i + 1 < len(goal_switches) else T
         goal_id_per_t[start:min(end, T)] = int(gid)
-    # fallback if something left as 0
     goal_id_per_t[goal_id_per_t == 0] = 1
 
+    # --- Figure/Axes (leave space at bottom for buttons) ---
     fig, ax = plt.subplots(figsize=figsize)
 
-    # -----------------------------
-    # Static goal markers (your style)
-    # -----------------------------
+    # Static goals (your style)
     goals = [goal1, goal2]
     plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
     colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
@@ -339,76 +322,101 @@ def animate_patrol(
         ax.text(gx, gy, str(i), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")
 
-    # -----------------------------
-    # Artists to animate
-    # -----------------------------
-    # two colored trails for x_traj
-    line_g1, = ax.plot([], [], lw=2, color=goal_colors.get(1, "blue"), label="x_traj (Goal 1)")
-    line_g2, = ax.plot([], [], lw=2, color=goal_colors.get(2, "green"), label="x_traj (Goal 2)")
-
-    # current x point
+    # Animated artists
+    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"), label="x_traj (Goal 1)")
+    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="x_traj (Goal 2)")
     x_dot, = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="x (current)")
 
-    # obstacle: safety circle + center dot
     obs_circle = plt.Circle((O[0, 0], O[0, 1]), safe_radius, color="r", fill=False, linestyle="--")
     ax.add_patch(obs_circle)
     obs_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="obstacle (current)")
 
-    # -----------------------------
     # Limits / styling
-    # -----------------------------
     all_xy = np.vstack([X, O, goal1[None, :], goal2[None, :]])
-    xmin, ymin = np.min(all_xy, axis=0) - (safe_radius + 0.5)
-    xmax, ymax = np.max(all_xy, axis=0) + (safe_radius + 0.5)
+    xmin, ymin = np.min(all_xy, axis=0) - (safe_radius)
+    xmax, ymax = np.max(all_xy, axis=0) + (safe_radius)
     ax.set_xlim(xmin, xmax)
     ax.set_ylim(ymin, ymax)
     ax.set_aspect("equal", adjustable="box")
     ax.grid(True)
-    ax.legend(loc="best")
+    ax.legend(
+        loc="lower right",
+        # bbox_to_anchor=(1.02, 0.5),
+        borderaxespad=0.0,
+    )
+
+    # --- Animation state ---
+    state = {"t": 0, "playing": True}
 
     def init():
-        line_g1.set_data([], [])
-        line_g2.set_data([], [])
+        scat_g1.set_offsets(np.empty((0, 2)))
+        scat_g2.set_offsets(np.empty((0, 2)))
         x_dot.set_data([], [])
         obs_dot.set_data([], [])
         obs_circle.center = (O[0, 0], O[0, 1])
-        return line_g1, line_g2, x_dot, obs_dot, obs_circle
+        state["t"] = 0
+        return scat_g1, scat_g2, x_dot, obs_dot, obs_circle
 
-    def update(t):
+    def draw_frame(t):
         if trail:
             idx = np.arange(t + 1)
         else:
             idx = np.array([t])
 
-        # goal-coded trails
         g1_idx = idx[goal_id_per_t[idx] == 1]
         g2_idx = idx[goal_id_per_t[idx] == 2]
 
         if len(g1_idx):
-            line_g1.set_data(X[g1_idx, 0], X[g1_idx, 1])
+            scat_g1.set_offsets(X[g1_idx])
         else:
-            line_g1.set_data([], [])
+            scat_g1.set_offsets(np.empty((0, 2)))
 
         if len(g2_idx):
-            line_g2.set_data(X[g2_idx, 0], X[g2_idx, 1])
+            scat_g2.set_offsets(X[g2_idx])
         else:
-            line_g2.set_data([], [])
+            scat_g2.set_offsets(np.empty((0, 2)))
 
-        # current positions
         x_dot.set_data([X[t, 0]], [X[t, 1]])
         obs_dot.set_data([O[t, 0]], [O[t, 1]])
         obs_circle.center = (O[t, 0], O[t, 1])
+        return scat_g1, scat_g2, x_dot, obs_dot, obs_circle
 
-        return line_g1, line_g2, x_dot, obs_dot, obs_circle
+    def update(_):
+        # "t == -1" means: draw frame 0 next (used by Replay)
+        if state["playing"]:
+            if state["t"] < 0:
+                state["t"] = 0
+            else:
+                state["t"] = min(state["t"] + 1, T - 1)
+        return draw_frame(state["t"])
 
-    anim = FuncAnimation(
-        fig,
-        update,
-        frames=T,
-        init_func=init,
-        interval=interval_ms,
-        blit=True,
-        repeat=False,
-    )
+    anim = FuncAnimation(fig, update, init_func=init, save_count = len(x_traj), interval=interval_ms)
+
+    # --- Buttons ---
+    ax_play = fig.add_axes([0.35, 0.05, 0.12, 0.07])  # [left, bottom, width, height]
+    ax_replay = fig.add_axes([0.55, 0.05, 0.12, 0.07])
+
+    btn_play = Button(ax_play, "Pause")
+    btn_replay = Button(ax_replay, "Replay")
+
+    def on_play(_event):
+        state["playing"] = not state["playing"]
+        btn_play.label.set_text("Pause" if state["playing"] else "Play")
+        fig.canvas.draw_idle()
+
+    def on_replay(_event):
+        state["t"] = -1          # so next update draws frame 0 (not frame 1)
+        state["playing"] = True
+        btn_play.label.set_text("Pause")
+
+        print("Replay clicked")
+
+        # draw immediately so you see it reset right away
+        draw_frame(0)
+        fig.canvas.draw_idle()
+        btn_replay.label.set_text("Replay")
+
+    btn_play.on_clicked(on_play)
+    btn_replay.on_clicked(on_replay)
 
     return fig, ax, anim

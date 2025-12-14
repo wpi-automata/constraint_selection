@@ -43,6 +43,10 @@ def sim(sim_params, case):
         sim_params["goal1"], sim_params["goal2"], sim_params["obstacle"],
     )
 
+    OBS_U_MAX = 0.5*U_MAX
+
+    gauss_scale_factor = 20
+
     solver = OSQP()
 
     logs = []
@@ -50,6 +54,9 @@ def sim(sim_params, case):
     x_traj = []  # agent trajectory
     u_traj = []  # agent control inputs
     obs_traj = [] # osbtacle trajectory
+
+    grad_V_list = []
+    grad_h_list = []
 
     D_list = []
 
@@ -67,8 +74,7 @@ def sim(sim_params, case):
     fixed_goal_clf1 = partial(clf, goal=goal1)
     fixed_goal_clf2 = partial(clf, goal=goal2)
 
-    def get_function_values(x, obs_pos, u_opt):
-        # global goal1, goal2, obstacle, safe_radius
+    def get_function_values(x, obs_pos, u_opt, goal_1, goal_2):
 
         # Record speed
         x_dot = (dynamics.f(x) + dynamics.g(x) @ u_opt)
@@ -76,13 +82,13 @@ def sim(sim_params, case):
         v_y = x_dot[1]
 
         # Compute CLF components based on belief (x)
-        V1 = clf(x, goal1)
-        grad_V1_x = grad_V(x, goal1)
+        V1 = clf(x, goal_1)
+        grad_V1_x = grad_V(x, goal_1)
         L_f_V1 = jnp.dot(grad_V1_x.T, dynamics.f(x))
         L_g_V1 = jnp.dot(grad_V1_x.T, dynamics.g(x))
 
-        V2 = clf(x, goal2)
-        grad_V2_x = grad_V(x, goal2)
+        V2 = clf(x, goal_2)
+        grad_V2_x = grad_V(x, goal_2)
         L_f_V2 = jnp.dot(grad_V2_x.T, dynamics.f(x))
         L_g_V2 = jnp.dot(grad_V2_x.T, dynamics.g(x))
 
@@ -93,6 +99,8 @@ def sim(sim_params, case):
         L_g_h = jnp.dot(grad_h_x.T, dynamics.g(x))
 
         return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1_x, grad_V2_x, grad_h_x
+    
+    get_function_values_cpu = jit(get_function_values, backend='cpu')
 
     # -------------------------------------------------- Initial agent setup -----------------------------------------------------------
 
@@ -104,16 +112,19 @@ def sim(sim_params, case):
     similarity_angle = None
 
     CLFs = [1, 2]
-    _, _, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values(x_true, obs_pos, u_opt)
+    _, _, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_true,
+                                                                                                                    obs_pos, u_opt,
+                                                                                                                    goal1,
+                                                                                                                    goal2)
 
     clf_values = np.array([V1, V2])
     reached_goal = [False, False]
 
-    D1 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_true, 
+    D1 = gauss_scale_factor*norm.pdf(h, loc=0.0, scale=gauss_scale_factor*0.4)*signed_prox_func(x_true, 
                 clf=fixed_goal_clf1,
                 grad_h = grad_h_x)
         
-    D2 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_true, 
+    D2 = gauss_scale_factor*norm.pdf(h, loc=0.0, scale=gauss_scale_factor*0.4)*signed_prox_func(x_true, 
             clf=fixed_goal_clf2,
             grad_h = grad_h_x)
 
@@ -156,33 +167,33 @@ def sim(sim_params, case):
     # -------------------------------------------------- Initial obs setup -----------------------------------------------------------
 
     # Use the same function to get CLF values for obstacle
-    _, _, obs_V1, obs_L_f_V1, obs_L_g_V1, obs_V2, obs_L_f_V2, obs_L_g_V2, _, _, _, obs_grad_V1, obs_grad_V2, _ = get_function_values(obs_pos, np.zeros(obs_pos.shape), u_opt) 
+    _, _, obs_V1, obs_L_f_V1, obs_L_g_V1, obs_V2, obs_L_f_V2, obs_L_g_V2, _, _, _, _, _, _ = get_function_values_cpu(obs_pos,
+                                                                                                                 np.zeros(obs_pos.shape),
+                                                                                                                 u_opt,
+                                                                                                                 goal1 - jnp.array([1.0, 1.0]),
+                                                                                                                 goal2 - jnp.array([1.0, 1.0]))
 
-    obs_clf_values = np.array([V1, V2])
     obs_reached_goal = [False, False]
 
     current_obs_clf = None
     obs_V = None
     obs_L_f_V = None
     obs_L_g_V = None
-    obs_grad_V_value = None
 
-    if obs_V2 < obs_V1:
+    if current_clf == CLFs[1]:
         current_obs_clf = CLFs[1]
         obs_V = obs_V2
         obs_L_f_V = obs_L_f_V2
         obs_L_g_V = obs_L_g_V2
-        obs_grad_V_value = obs_grad_V2
     else:
         current_obs_clf = CLFs[0]
         obs_V = obs_V1
         obs_L_f_V = obs_L_f_V1
         obs_L_g_V = obs_L_g_V1
-        obs_grad_V_value = obs_grad_V1
 
     # -------------------------------------------------- QP Function -----------------------------------------------------------
 
-    def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
+    def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h, u_max):
         # QP Matrices
         Q = jnp.eye(var_dim)
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
@@ -198,24 +209,21 @@ def sim(sim_params, case):
         u = jnp.hstack([
             (-L_f_V - clf_gain * V).squeeze(),
             (L_f_h.squeeze() + cbf_gain * h).squeeze(), # CBF constraint
-            U_MAX, 
+            u_max, 
             jnp.inf # no upper limit on slack
         ])
 
         l = jnp.hstack([
             -jnp.inf, # No lower limit on CLF condition
             -jnp.inf, # No lower limit on CBF condition
-            -U_MAX,
+            -u_max,
             0.0 # slack can't be negative
         ])
 
         sol = solver.run(params_obj=(Q, c), params_eq=A, params_ineq=(l, u)).params
         return sol
 
-
-    get_function_values_cpu = jit(get_function_values, backend='cpu')
     solve_qp_cpu = jit(solve_qp, backend='cpu')
-
     # -------------------------------------------------- Sim Loop -----------------------------------------------------------
 
     end_iter = N - 1 # In case the simulation DOESN'T exit early, end_iter will just fall back on the default value: the max number of iterations.
@@ -226,15 +234,24 @@ def sim(sim_params, case):
 
         # ----------- Update Obstacle -----------
 
-        _, _, obs_V1, obs_L_f_V1, obs_L_g_V1, obs_V2, obs_L_f_V2, obs_L_g_V2, _, _, _, obs_grad_V1, obs_grad_V2, _ = get_function_values(obs_pos, np.zeros(obs_pos.shape), u_opt)
+        if obs_V is None and obs_L_f_V is None and obs_L_g_V is None:
+            obs_V = obs_V1
+            obs_L_f_V = obs_L_f_V1
+            obs_L_g_V = obs_L_g_V1
 
-        obs_clf_values = [obs_V1, obs_V2]
+        _, _, obs_V1, obs_L_f_V1, obs_L_g_V1, obs_V2, obs_L_f_V2, obs_L_g_V2, _, _, _, obs_grad_V1, obs_grad_V2, _ = get_function_values_cpu(obs_pos, 
+                                                                                                                                            np.zeros(obs_pos.shape),
+                                                                                                                                            u_opt,
+                                                                                                                                            goal1 - jnp.array([1.0, 1.0]),
+                                                                                                                                            goal2 - jnp.array([1.0, 1.0]))
 
         if not obs_reached_goal[0] and obs_V1 <= clf_completion_threshold:
             obs_reached_goal[0] = True
+            obs_reached_goal[1] = False
 
-        if not obs_reached_goal[1] and V2 <= clf_completion_threshold:
+        if not obs_reached_goal[1] and obs_V2 <= clf_completion_threshold:
             obs_reached_goal[1] = True
+            obs_reached_goal[0] = False
 
         if current_obs_clf != CLFs[1] and obs_reached_goal[0] == True and obs_reached_goal[1] == False:
             current_obs_clf = CLFs[1]
@@ -247,15 +264,15 @@ def sim(sim_params, case):
             obs_L_f_V = obs_L_f_V1
             obs_L_g_V = obs_L_g_V1
 
-        elif current_clf == CLFs[1]:
-            obs_V = V2
+        elif current_obs_clf == CLFs[1]:
+            obs_V = obs_V2
             obs_L_f_V = obs_L_f_V2
             obs_L_g_V = obs_L_g_V2
 
-        obs_sol = solve_qp_cpu(obs_V, obs_L_f_V, obs_L_g_V, 0, 0, jnp.zeros((2, ))) # no obstacle information requried 
+        obs_sol = solve_qp_cpu(obs_V, obs_L_f_V, obs_L_g_V, 0, 0, jnp.zeros((2, )), OBS_U_MAX) # no obstacle information requried 
 
         obs_u_sol = jnp.array([obs_sol.primal[0][:2]]).reshape(-1, 1)
-        obs_u_opt = jnp.clip(obs_u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
+        obs_u_opt = jnp.clip(obs_u_sol, -OBS_U_MAX.reshape(-1,1), OBS_U_MAX.reshape(-1,1)).flatten()
         
         obs_pos = obs_pos + (dynamics.f(obs_pos) + dynamics.g(obs_pos) @ obs_u_opt)
 
@@ -266,16 +283,19 @@ def sim(sim_params, case):
         # Get reading from sensor
         x_measured = sensor(x_true, t, std=0.001)
 
-        _, _, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_measured, obs_pos, u_opt)
+        _, _, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_measured, obs_pos, u_opt,
+                                                                                                                            goal1,
+                                                                                                                            goal2)
+
 
         clf_values[0] = V1
         clf_values[1] = V2
 
-        D1 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_measured, 
+        D1 = gauss_scale_factor*norm.pdf(h, loc=0.0, scale=gauss_scale_factor*0.4)*signed_prox_func(x_measured, 
                 clf=fixed_goal_clf1,
                 grad_h = grad_h_x)
         
-        D2 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_measured, 
+        D2 = gauss_scale_factor*norm.pdf(h, loc=0.0, scale=gauss_scale_factor*0.4)*signed_prox_func(x_measured, 
                 clf=fixed_goal_clf2,
                 grad_h = grad_h_x)
 
@@ -344,15 +364,20 @@ def sim(sim_params, case):
             L_f_V = L_f_V1
             L_g_V = L_g_V1
             similarity_angle = D1
+            grad_V_value = grad_V1
 
         elif current_clf == CLFs[1]:
             V = V2
             L_f_V = L_f_V2
             L_g_V = L_g_V2
             similarity_angle = D2
+            grad_V_value = grad_V2
+
+        grad_V_list.append(grad_V_value)
+        grad_h_list.append(grad_h_x)
         
         sol = solve_qp_cpu(V, L_f_V, L_g_V,
-                        h, L_f_h, L_g_h)
+                        h, L_f_h, L_g_h, U_MAX)
 
         u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
         u_opt = jnp.clip(u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
@@ -379,22 +404,42 @@ def sim(sim_params, case):
     fig, ax, anim = animate_patrol(x_traj, obs_traj, goal1, goal2, goal_switches_list, safe_radius)
 
     plt.show()
-    # anim.save("traj.mp4", dpi=150)  # requires ffmpeg
 
-    # exp_data = ExperimentData(
-    #     x_traj=np.array(x_traj),
-    #     goal1=goal1,
-    #     goal2=goal2,
-    #     goal_switches=goal_switches_list,
-    #     obstacle=obstacle,
-    #     safe_radius=safe_radius,
-    #     end_iter=end_iter,
-    #     dt=dt,
-    #     data=data,
-    #     D_list=D_list,
-    # )
+    def anim_save_progress(desc="Saving animation"):
+        pbar = {"obj": None}  # mutable holder
 
-    # return exp_data, logs
+        def progress(i, n):
+            if pbar["obj"] is None:
+                pbar["obj"] = tqdm(total=n, desc=desc, unit="frame")
+            pbar["obj"].update(1)
+            if i + 1 == n:
+                pbar["obj"].close()
+
+        return progress
+
+    anim.save(
+        "traj.gif",
+        dpi=150,
+        writer="pillow",
+        progress_callback=anim_save_progress(),
+    )
+
+    exp_data = ExperimentData(
+        x_traj=np.array(x_traj),
+        goal1=goal1,
+        goal2=goal2,
+        goal_switches=goal_switches_list,
+        obstacle=obs_traj[0],
+        safe_radius=safe_radius,
+        end_iter=end_iter,
+        dt=dt,
+        data=data,
+        D_list=D_list,
+        grad_h_list = grad_h_list,
+        grad_V_list = grad_V_list
+    )
+
+    return exp_data, logs
 
 def batch(N=3, case="cos_sim"):
     base_dir = os.path.join(os.getcwd(), "Results")
@@ -421,9 +466,9 @@ def batch(N=3, case="cos_sim"):
 
 def main(case):
     sim_params = fixed_sim_params()
-    # exp_data, logs = sim(sim_params, case)
-    sim(sim_params, case)
-    # generate_plots(exp_data, logs, sim_params, save=False)
+    exp_data, logs = sim(sim_params, case)
+    # sim(sim_params, case)
+    generate_plots(exp_data, logs, sim_params, save=False)
 
 if __name__ == "__main__":
 
