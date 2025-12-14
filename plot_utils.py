@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from typing import List, Dict, Any
 from pprint import pprint
 
+from matplotlib.animation import FuncAnimation
+
 @dataclass
 class ExperimentData:
     x_traj: np.ndarray
@@ -268,3 +270,145 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
         print("\n".join(logs))
 
         plt.show()
+
+def animate_patrol(
+    x_traj,
+    obs_traj,
+    goal1,
+    goal2,
+    goal_switches,
+    safe_radius,
+    goal_colors=None,
+    interval_ms=30,
+    trail=False,
+    figsize=(7, 7),
+):
+    """
+    Animate x_traj (color-coded by goal_switches) and obs_traj (moving safety circle).
+
+    Args:
+        x_traj:    list/array of positions, each (2,), (2,1), or (1,2)
+        obs_traj:  list/array of positions, each (2,), (2,1), or (1,2)
+        goal1/2:   (2,) goal coordinates
+        goal_switches: list of (goal_id, start_idx), e.g. [(1,0),(2,350),...]
+        safe_radius: radius for obstacle safety circle
+        goal_colors: dict like {1:"blue",2:"green"} (defaults to that)
+        interval_ms: animation frame interval
+        trail: if True, keep full trail; else show only current point
+    Returns:
+        (fig, ax, anim)
+    """
+    if goal_colors is None:
+        goal_colors = {1: "blue", 2: "green"}
+
+    # --- to (T,2) ---
+    X = np.asarray(x_traj).reshape(len(x_traj), -1)
+    O = np.asarray(obs_traj).reshape(len(obs_traj), -1)
+    X = np.squeeze(X)[:, :2]
+    O = np.squeeze(O)[:, :2]
+
+    T = min(len(X), len(O))
+    X, O = X[:T], O[:T]
+
+    goal1 = np.asarray(goal1).reshape(-1)[:2]
+    goal2 = np.asarray(goal2).reshape(-1)[:2]
+
+    # --- goal id per timestep from goal_switches ---
+    goal_id_per_t = np.zeros(T, dtype=int)
+    for i, (gid, start) in enumerate(goal_switches):
+        start = int(start)
+        end = int(goal_switches[i + 1][1]) if i + 1 < len(goal_switches) else T
+        goal_id_per_t[start:min(end, T)] = int(gid)
+    # fallback if something left as 0
+    goal_id_per_t[goal_id_per_t == 0] = 1
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    # -----------------------------
+    # Static goal markers (your style)
+    # -----------------------------
+    goals = [goal1, goal2]
+    plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
+    colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+
+    for i, goal in enumerate(goals, start=1):
+        gx, gy = goal
+        color = colors[(i - 1) % len(colors)]
+        circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
+        ax.add_patch(circle)
+        ax.text(gx, gy, str(i), color="black", fontsize=10,
+                ha="center", va="center", weight="bold")
+
+    # -----------------------------
+    # Artists to animate
+    # -----------------------------
+    # two colored trails for x_traj
+    line_g1, = ax.plot([], [], lw=2, color=goal_colors.get(1, "blue"), label="x_traj (Goal 1)")
+    line_g2, = ax.plot([], [], lw=2, color=goal_colors.get(2, "green"), label="x_traj (Goal 2)")
+
+    # current x point
+    x_dot, = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="x (current)")
+
+    # obstacle: safety circle + center dot
+    obs_circle = plt.Circle((O[0, 0], O[0, 1]), safe_radius, color="r", fill=False, linestyle="--")
+    ax.add_patch(obs_circle)
+    obs_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="obstacle (current)")
+
+    # -----------------------------
+    # Limits / styling
+    # -----------------------------
+    all_xy = np.vstack([X, O, goal1[None, :], goal2[None, :]])
+    xmin, ymin = np.min(all_xy, axis=0) - (safe_radius + 0.5)
+    xmax, ymax = np.max(all_xy, axis=0) + (safe_radius + 0.5)
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(ymin, ymax)
+    ax.set_aspect("equal", adjustable="box")
+    ax.grid(True)
+    ax.legend(loc="best")
+
+    def init():
+        line_g1.set_data([], [])
+        line_g2.set_data([], [])
+        x_dot.set_data([], [])
+        obs_dot.set_data([], [])
+        obs_circle.center = (O[0, 0], O[0, 1])
+        return line_g1, line_g2, x_dot, obs_dot, obs_circle
+
+    def update(t):
+        if trail:
+            idx = np.arange(t + 1)
+        else:
+            idx = np.array([t])
+
+        # goal-coded trails
+        g1_idx = idx[goal_id_per_t[idx] == 1]
+        g2_idx = idx[goal_id_per_t[idx] == 2]
+
+        if len(g1_idx):
+            line_g1.set_data(X[g1_idx, 0], X[g1_idx, 1])
+        else:
+            line_g1.set_data([], [])
+
+        if len(g2_idx):
+            line_g2.set_data(X[g2_idx, 0], X[g2_idx, 1])
+        else:
+            line_g2.set_data([], [])
+
+        # current positions
+        x_dot.set_data([X[t, 0]], [X[t, 1]])
+        obs_dot.set_data([O[t, 0]], [O[t, 1]])
+        obs_circle.center = (O[t, 0], O[t, 1])
+
+        return line_g1, line_g2, x_dot, obs_dot, obs_circle
+
+    anim = FuncAnimation(
+        fig,
+        update,
+        frames=T,
+        init_func=init,
+        interval=interval_ms,
+        blit=True,
+        repeat=False,
+    )
+
+    return fig, ax, anim

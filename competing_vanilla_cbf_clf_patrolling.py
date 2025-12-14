@@ -11,7 +11,8 @@ from jaxopt import BoxOSQP as OSQP
 from sim_setup import *
 from deadlock_proximity import prox_func, signed_prox_func
 
-from plot_utils import ExperimentData, generate_plots
+from plot_utils import ExperimentData, generate_plots, animate_patrol
+import matplotlib.pyplot as plt
 
 from controls import vanilla_cbf_circle as cbf
 from controls import vanilla_clf as clf
@@ -28,7 +29,7 @@ def sim(sim_params, case):
         min_dwell_time_threshold, last_switch_time,
         cbf_threshold, clf_completion_threshold,
         similarity_angle_threshold,
-        x_true, u_opt, goal1, goal2, obstacle
+        x_true, u_opt, goal1, goal2, obs_pos
     ) = (
         sim_params["dt"], sim_params["N"],
         sim_params["clf_slack_penalty"], sim_params["safe_radius"],
@@ -46,19 +47,10 @@ def sim(sim_params, case):
 
     logs = []
 
-    x_traj = []  # Store trajectory
-    u_traj = []  # Store controls
-    v_x_list = []
-    v_y_list = []
-    u_opt_list = []
+    x_traj = []  # agent trajectory
+    u_traj = []  # agent control inputs
+    obs_traj = [] # osbtacle trajectory
 
-    L_f_V_list = []
-    L_g_V_list = []
-    L_f_h_list = []
-    L_g_h_list = []
-    g_list = []
-    grad_V_list = []
-    grad_h_list = []
     D_list = []
 
     data = {}
@@ -67,6 +59,7 @@ def sim(sim_params, case):
     data["CBF"] = []
 
     x_traj.append(x_true)
+    obs_traj.append(obs_pos)
 
     grad_V = grad(clf, argnums=0) # ∇V(x)
     grad_h = grad(cbf, argnums=0) # ∇h(x) 
@@ -74,7 +67,7 @@ def sim(sim_params, case):
     fixed_goal_clf1 = partial(clf, goal=goal1)
     fixed_goal_clf2 = partial(clf, goal=goal2)
 
-    def get_function_values(x, u_opt):
+    def get_function_values(x, obs_pos, u_opt):
         # global goal1, goal2, obstacle, safe_radius
 
         # Record speed
@@ -94,12 +87,14 @@ def sim(sim_params, case):
         L_g_V2 = jnp.dot(grad_V2_x.T, dynamics.g(x))
 
         # Compute CBF components based on belief (x)
-        h = cbf(x, obstacle, safe_radius)
-        grad_h_x = grad_h(x, obstacle, safe_radius)
+        h = cbf(x, obs_pos, safe_radius)
+        grad_h_x = grad_h(x, obs_pos, safe_radius)
         L_f_h = jnp.dot(grad_h_x.T, dynamics.f(x))
         L_g_h = jnp.dot(grad_h_x.T, dynamics.g(x))
 
         return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1_x, grad_V2_x, grad_h_x
+
+    # -------------------------------------------------- Initial agent setup -----------------------------------------------------------
 
     # In the beginning, select the CLF that's easier to reach
     V = None
@@ -109,7 +104,7 @@ def sim(sim_params, case):
     similarity_angle = None
 
     CLFs = [1, 2]
-    v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values(x_true, u_opt)
+    _, _, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values(x_true, obs_pos, u_opt)
 
     clf_values = np.array([V1, V2])
     reached_goal = [False, False]
@@ -157,6 +152,35 @@ def sim(sim_params, case):
 
     goal_switches = {}
     goal_switches[0] = current_clf
+    
+    # -------------------------------------------------- Initial obs setup -----------------------------------------------------------
+
+    # Use the same function to get CLF values for obstacle
+    _, _, obs_V1, obs_L_f_V1, obs_L_g_V1, obs_V2, obs_L_f_V2, obs_L_g_V2, _, _, _, obs_grad_V1, obs_grad_V2, _ = get_function_values(obs_pos, np.zeros(obs_pos.shape), u_opt) 
+
+    obs_clf_values = np.array([V1, V2])
+    obs_reached_goal = [False, False]
+
+    current_obs_clf = None
+    obs_V = None
+    obs_L_f_V = None
+    obs_L_g_V = None
+    obs_grad_V_value = None
+
+    if obs_V2 < obs_V1:
+        current_obs_clf = CLFs[1]
+        obs_V = obs_V2
+        obs_L_f_V = obs_L_f_V2
+        obs_L_g_V = obs_L_g_V2
+        obs_grad_V_value = obs_grad_V2
+    else:
+        current_obs_clf = CLFs[0]
+        obs_V = obs_V1
+        obs_L_f_V = obs_L_f_V1
+        obs_L_g_V = obs_L_g_V1
+        obs_grad_V_value = obs_grad_V1
+
+    # -------------------------------------------------- QP Function -----------------------------------------------------------
 
     def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h):
         # QP Matrices
@@ -192,16 +216,57 @@ def sim(sim_params, case):
     get_function_values_cpu = jit(get_function_values, backend='cpu')
     solve_qp_cpu = jit(solve_qp, backend='cpu')
 
+    # -------------------------------------------------- Sim Loop -----------------------------------------------------------
+
     end_iter = N - 1 # In case the simulation DOESN'T exit early, end_iter will just fall back on the default value: the max number of iterations.
 
     # Simulation loop
     for k in tqdm(range(N), desc="Simulating"):
         t = k * dt
 
+        # ----------- Update Obstacle -----------
+
+        _, _, obs_V1, obs_L_f_V1, obs_L_g_V1, obs_V2, obs_L_f_V2, obs_L_g_V2, _, _, _, obs_grad_V1, obs_grad_V2, _ = get_function_values(obs_pos, np.zeros(obs_pos.shape), u_opt)
+
+        obs_clf_values = [obs_V1, obs_V2]
+
+        if not obs_reached_goal[0] and obs_V1 <= clf_completion_threshold:
+            obs_reached_goal[0] = True
+
+        if not obs_reached_goal[1] and V2 <= clf_completion_threshold:
+            obs_reached_goal[1] = True
+
+        if current_obs_clf != CLFs[1] and obs_reached_goal[0] == True and obs_reached_goal[1] == False:
+            current_obs_clf = CLFs[1]
+
+        elif current_obs_clf != CLFs[0] and obs_reached_goal[1] == True and obs_reached_goal [0] == False:
+            current_obs_clf = CLFs[0]
+
+        if current_obs_clf == CLFs[0]:
+            obs_V = obs_V1
+            obs_L_f_V = obs_L_f_V1
+            obs_L_g_V = obs_L_g_V1
+
+        elif current_clf == CLFs[1]:
+            obs_V = V2
+            obs_L_f_V = obs_L_f_V2
+            obs_L_g_V = obs_L_g_V2
+
+        obs_sol = solve_qp_cpu(obs_V, obs_L_f_V, obs_L_g_V, 0, 0, jnp.zeros((2, ))) # no obstacle information requried 
+
+        obs_u_sol = jnp.array([obs_sol.primal[0][:2]]).reshape(-1, 1)
+        obs_u_opt = jnp.clip(obs_u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
+        
+        obs_pos = obs_pos + (dynamics.f(obs_pos) + dynamics.g(obs_pos) @ obs_u_opt)
+
+        obs_traj.append(obs_pos)
+
+        # ----------- Update Agent ------------
+
         # Get reading from sensor
         x_measured = sensor(x_true, t, std=0.001)
 
-        v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_measured, u_opt)
+        _, _, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_measured, obs_pos, u_opt)
 
         clf_values[0] = V1
         clf_values[1] = V2
@@ -213,36 +278,14 @@ def sim(sim_params, case):
         D2 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_measured, 
                 clf=fixed_goal_clf2,
                 grad_h = grad_h_x)
-        
-        # D1 = prox_func(x_measured, 
-        #         Q=jnp.eye(len(x_measured)),
-        #         clf=fixed_goal_clf1,
-        #         f=dynamics.f(x_measured),
-        #         g=dynamics.g(x_measured),
-        #         grad_h = grad_h_x)
-        
-        # D2 = prox_func(x_measured, 
-        #         Q=jnp.eye(len(x_measured)),
-        #         clf=fixed_goal_clf2,
-        #         f=dynamics.f(x_measured),
-        #         g=dynamics.g(x_measured),
-        #         grad_h = grad_h_x)
 
-        v_x_list.append(v_x)
-        v_y_list.append(v_y)
         D_list.append([D1, D2])
-        grad_h_list.append(grad_h_x)
 
         if V is None and L_f_V is None and L_g_V is None and similarity_angle is None:
             V = V1
             L_f_V = L_f_V1
             L_g_V = L_g_V1
-            grad_V_value = grad_V1
             similarity_angle = D1
-
-        g_list.append(dynamics.g(x_measured))
-        L_f_h_list.append(L_f_h)
-        L_g_h_list.append(L_g_h)
 
         if not reached_goal[0] and V1 <= clf_completion_threshold:
             reached_goal[0] = True
@@ -300,27 +343,19 @@ def sim(sim_params, case):
             V = V1
             L_f_V = L_f_V1
             L_g_V = L_g_V1
-            grad_V_value = grad_V1
             similarity_angle = D1
 
         elif current_clf == CLFs[1]:
             V = V2
             L_f_V = L_f_V2
             L_g_V = L_g_V2
-            grad_V_value = grad_V2
             similarity_angle = D2
-        
-        L_f_V_list.append(L_f_V)
-        L_g_V_list.append(L_g_V)
-        grad_V_list.append(grad_V_value)
         
         sol = solve_qp_cpu(V, L_f_V, L_g_V,
                         h, L_f_h, L_g_h)
 
         u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
         u_opt = jnp.clip(u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
-
-        u_opt_list.append(u_opt)
         
         x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
 
@@ -341,30 +376,25 @@ def sim(sim_params, case):
         key=lambda x: x[1]  # sort by k
     )
 
-    exp_data = ExperimentData(
-        x_traj=np.array(x_traj),
-        goal1=goal1,
-        goal2=goal2,
-        goal_switches=goal_switches_list,
-        obstacle=obstacle,
-        safe_radius=safe_radius,
-        end_iter=end_iter,
-        dt=dt,
-        L_f_V_list=L_f_V_list,
-        L_g_V_list=L_g_V_list,
-        L_f_h_list=L_f_h_list,
-        L_g_h_list=L_g_h_list,
-        v_x_list=v_x_list,
-        v_y_list=v_y_list,
-        data=data,
-        u_opt_list=u_opt_list,
-        grad_h_list=grad_h_list,
-        grad_V_list=grad_V_list,
-        g_list=g_list,
-        D_list=D_list,
-    )
+    fig, ax, anim = animate_patrol(x_traj, obs_traj, goal1, goal2, goal_switches_list, safe_radius)
 
-    return exp_data, logs
+    plt.show()
+    # anim.save("traj.mp4", dpi=150)  # requires ffmpeg
+
+    # exp_data = ExperimentData(
+    #     x_traj=np.array(x_traj),
+    #     goal1=goal1,
+    #     goal2=goal2,
+    #     goal_switches=goal_switches_list,
+    #     obstacle=obstacle,
+    #     safe_radius=safe_radius,
+    #     end_iter=end_iter,
+    #     dt=dt,
+    #     data=data,
+    #     D_list=D_list,
+    # )
+
+    # return exp_data, logs
 
 def batch(N=3, case="cos_sim"):
     base_dir = os.path.join(os.getcwd(), "Results")
@@ -391,8 +421,9 @@ def batch(N=3, case="cos_sim"):
 
 def main(case):
     sim_params = fixed_sim_params()
-    exp_data, logs = sim(sim_params, case)
-    generate_plots(exp_data, logs, sim_params, save=False)
+    # exp_data, logs = sim(sim_params, case)
+    sim(sim_params, case)
+    # generate_plots(exp_data, logs, sim_params, save=False)
 
 if __name__ == "__main__":
 
