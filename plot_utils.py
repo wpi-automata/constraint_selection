@@ -420,3 +420,151 @@ def animate_patrol(
     btn_replay.on_clicked(on_replay)
 
     return fig, ax, anim
+
+def competing_agents(
+    x_traj,
+    agent2_traj,
+    goal1,
+    goal2,
+    goal_switches,
+    goal_colors=None,
+    interval_ms=30,
+    trail=True,
+    figsize=(8, 8),
+):
+    if goal_colors is None:
+        goal_colors = {1: "blue", 2: "green"}
+
+    X1 = np.squeeze(np.asarray(x_traj).reshape(len(x_traj), -1))[:, :2]
+    X2 = np.squeeze(np.asarray(agent2_traj).reshape(len(agent2_traj), -1))[:, :2]
+
+    T = min(len(X1), len(X2))
+    X1, X2 = X1[:T], X2[:T]
+
+    goal1 = np.asarray(goal1).reshape(-1)[:2]
+    goal2 = np.asarray(goal2).reshape(-1)[:2]
+
+    # goal id per timestep from goal_switches
+    goal_id_per_t = np.zeros(T, dtype=int)
+    for i, (gid, start) in enumerate(goal_switches):
+        start = int(start)
+        end = int(goal_switches[i + 1][1]) if i + 1 < len(goal_switches) else T
+        goal_id_per_t[start:min(end, T)] = int(gid)
+    goal_id_per_t[goal_id_per_t == 0] = 1
+
+    # --- Figure/Axes (leave space at bottom for buttons) ---
+    fig, ax = plt.subplots(figsize=figsize)
+
+    # Static goals (your style)
+    goals = [goal1, goal2]
+    plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
+    colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+
+    for i, goal in enumerate(goals, start=1):
+        gx, gy = goal
+        color = colors[(i - 1) % len(colors)]
+        circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
+        ax.add_patch(circle)
+        ax.text(gx, gy, str(i), color="black", fontsize=10,
+                ha="center", va="center", weight="bold")
+
+    # Animated artists (agent 1: split by goal id)
+    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"), label="agent1 (Goal 1)")
+    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="agent1 (Goal 2)")
+    a1_dot, = ax.plot([], [], marker="o", markersize=25, linestyle="None", color="black", label="agent1 (current)")
+
+    # Agent 2 (single trajectory + current dot + safety circle)
+    scat_a2 = ax.scatter([], [], s=12, color="orange", alpha=0.35, label="agent2 (trail)")
+    a2_dot, = ax.plot([], [], marker="o", markersize=25, linestyle="None", color="r", label="agent2 (current)")
+
+    # Limits / styling
+    all_xy = np.vstack([X1, X2, goal1[None, :], goal2[None, :]])
+    xmin, ymin = np.min(all_xy - 0.1, axis=0)
+    xmax, ymax = np.max(all_xy + 0.1, axis=0)
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(ymin, ymax)
+    ax.set_aspect("equal", adjustable="box")
+    ax.grid(True)
+    ax.set_aspect('equal')
+    ax.legend(
+        loc="lower right",
+        borderaxespad=0.0,
+    )
+
+    # --- Animation state ---
+    state = {"t": 0, "playing": True}
+
+    def init():
+        scat_g1.set_offsets(np.empty((0, 2)))
+        scat_g2.set_offsets(np.empty((0, 2)))
+        scat_a2.set_offsets(np.empty((0, 2)))
+        a1_dot.set_data([], [])
+        a2_dot.set_data([], [])
+        state["t"] = 0
+        return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot
+
+    def draw_frame(t):
+        if trail:
+            idx = np.arange(t + 1)
+        else:
+            idx = np.array([t])
+
+        g1_idx = idx[goal_id_per_t[idx] == 1]
+        g2_idx = idx[goal_id_per_t[idx] == 2]
+
+        if len(g1_idx):
+            scat_g1.set_offsets(X1[g1_idx])
+        else:
+            scat_g1.set_offsets(np.empty((0, 2)))
+
+        if len(g2_idx):
+            scat_g2.set_offsets(X1[g2_idx])
+        else:
+            scat_g2.set_offsets(np.empty((0, 2)))
+
+        # agent2 trail (always shown, not split by goal)
+        scat_a2.set_offsets(X2[idx] if len(idx) else np.empty((0, 2)))
+
+        a1_dot.set_data([X1[t, 0]], [X1[t, 1]])
+        a2_dot.set_data([X2[t, 0]], [X2[t, 1]])
+        return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot
+
+    def update(_):
+        # "t == -1" means: draw frame 0 next (used by Replay)
+        if state["playing"]:
+            if state["t"] < 0:
+                state["t"] = 0
+            else:
+                state["t"] = min(state["t"] + 1, T - 1)
+        return draw_frame(state["t"])
+
+    anim = FuncAnimation(fig, update, init_func=init, save_count=len(x_traj), interval=interval_ms)
+
+    # --- Buttons ---
+    ax_play = fig.add_axes([0.35, 0.0, 0.12, 0.07])  # [left, bottom, width, height]
+    ax_replay = fig.add_axes([0.55, 0.0, 0.12, 0.07])
+
+    btn_play = Button(ax_play, "Pause")
+    btn_replay = Button(ax_replay, "Replay")
+
+    def on_play(_event):
+        state["playing"] = not state["playing"]
+        btn_play.label.set_text("Pause" if state["playing"] else "Play")
+        fig.canvas.draw_idle()
+
+    def on_replay(_event):
+        state["t"] = -1          # so next update draws frame 0 (not frame 1)
+        state["playing"] = True
+        btn_play.label.set_text("Pause")
+
+        print("Replay clicked")
+
+        # draw immediately so you see it reset right away
+        draw_frame(0)
+        fig.canvas.draw_idle()
+        btn_replay.label.set_text("Replay")
+
+    btn_play.on_clicked(on_play)
+    btn_replay.on_clicked(on_replay)
+
+    return fig, ax, anim

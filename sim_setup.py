@@ -152,14 +152,14 @@ def fixed_sim_params():
     min_dwell_time_threshold = 8.0
     last_switch_time = -min_dwell_time_threshold
     cbf_threshold = 0.1 # 0.00025
-    clf_completion_threshold = 0.1
+    clf_completion_threshold = 0.01
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-1.0, 0.0]) 
+    x_true = np.array([-0.5, 0.0]) 
     goal1 = np.array([-1.0, 2.0])
-    goal2 = np.array([1.0, 2.0])
-    obstacle = np.array([-0.5, 1.0])
+    goal2 = np.array([0.0, 2.0])
+    obstacle = np.array([-0.5, 0.75])
     u_opt = np.zeros(2)
 
     # --- Wrap everything ---
