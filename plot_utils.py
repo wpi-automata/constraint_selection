@@ -427,6 +427,7 @@ def competing_agents(
     goal1,
     goal2,
     goal_switches,
+    safe_radius,
     goal_colors=None,
     interval_ms=30,
     trail=True,
@@ -471,16 +472,20 @@ def competing_agents(
     # Animated artists (agent 1: split by goal id)
     scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"), label="agent1 (Goal 1)")
     scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="agent1 (Goal 2)")
-    a1_dot, = ax.plot([], [], marker="o", markersize=25, linestyle="None", color="black", label="agent1 (current)")
+    a1_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="black", label="agent1 (current)")
+    a1_circle = plt.Circle((0, 0), safe_radius/2, color="black", fill=False, linestyle="--")
+    ax.add_patch(a1_circle)
 
     # Agent 2 (single trajectory + current dot + safety circle)
     scat_a2 = ax.scatter([], [], s=12, color="orange", alpha=0.35, label="agent2 (trail)")
-    a2_dot, = ax.plot([], [], marker="o", markersize=25, linestyle="None", color="r", label="agent2 (current)")
+    a2_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="agent2 (current)")
+    a2_circle = plt.Circle((0, 0), safe_radius/2, color="r", fill=False, linestyle="--")
+    ax.add_patch(a2_circle)
 
     # Limits / styling
     all_xy = np.vstack([X1, X2, goal1[None, :], goal2[None, :]])
-    xmin, ymin = np.min(all_xy - 0.1, axis=0)
-    xmax, ymax = np.max(all_xy + 0.1, axis=0)
+    xmin, ymin = np.min(all_xy - safe_radius*2, axis=0)
+    xmax, ymax = np.max(all_xy + safe_radius*2, axis=0)
     ax.set_xlim(xmin, xmax)
     ax.set_ylim(ymin, ymax)
     ax.set_aspect("equal", adjustable="box")
@@ -526,8 +531,10 @@ def competing_agents(
         scat_a2.set_offsets(X2[idx] if len(idx) else np.empty((0, 2)))
 
         a1_dot.set_data([X1[t, 0]], [X1[t, 1]])
+        a1_circle.center = (X1[t, 0], X1[t, 1])
         a2_dot.set_data([X2[t, 0]], [X2[t, 1]])
-        return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot
+        a2_circle.center = (X2[t, 0], X2[t, 1])
+        return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot, a1_circle, a2_circle
 
     def update(_):
         # "t == -1" means: draw frame 0 next (used by Replay)

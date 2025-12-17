@@ -401,7 +401,7 @@ def sim(sim_params, case):
         key=lambda x: x[1]  # sort by k
     )
 
-    fig, ax, anim = competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list)
+    fig, ax, anim = competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list, safe_radius)
 
     plt.show()
 
@@ -417,12 +417,12 @@ def sim(sim_params, case):
 
         return progress
 
-    # anim.save(
-    #     "traj.gif",
-    #     dpi=150,
-    #     writer="pillow",
-    #     progress_callback=anim_save_progress(),
-    # )
+    anim.save(
+        f"competing_agents_traj_{case}.gif",
+        dpi=150,
+        writer="pillow",
+        progress_callback=anim_save_progress(),
+    )
 
     exp_data = ExperimentData(
         x_traj=np.array(x_traj),

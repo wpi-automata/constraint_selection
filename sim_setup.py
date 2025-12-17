@@ -156,9 +156,9 @@ def fixed_sim_params():
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-0.5, 0.0]) 
+    x_true = np.array([-1.0, 0.0]) 
     goal1 = np.array([-1.0, 2.0])
-    goal2 = np.array([0.0, 2.0])
+    goal2 = np.array([1.0, 2.0])
     obstacle = np.array([-0.5, 0.75])
     u_opt = np.zeros(2)
 
