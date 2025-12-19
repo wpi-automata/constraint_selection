@@ -11,7 +11,7 @@ from jaxopt import BoxOSQP as OSQP
 from sim_setup import *
 from deadlock_proximity import prox_func, signed_prox_func
 
-from plot_utils import ExperimentData, generate_plots, animate_patrol
+from plot_utils import ExperimentData, generate_plots, animate_patrol, animate, sim_info
 import matplotlib.pyplot as plt
 
 from controls import vanilla_cbf_circle as cbf
@@ -274,7 +274,7 @@ def sim(sim_params, case):
         obs_u_sol = jnp.array([obs_sol.primal[0][:2]]).reshape(-1, 1)
         obs_u_opt = jnp.clip(obs_u_sol, -OBS_U_MAX.reshape(-1,1), OBS_U_MAX.reshape(-1,1)).flatten()
         
-        obs_pos = obs_pos + (dynamics.f(obs_pos) + dynamics.g(obs_pos) @ obs_u_opt)
+        obs_pos = obs_pos + dynamics.x_dot(obs_pos, obs_u_opt)*dt
 
         obs_traj.append(obs_pos)
 
@@ -382,7 +382,7 @@ def sim(sim_params, case):
         u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
         u_opt = jnp.clip(u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
         
-        x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
+        x_true = x_true + dynamics.x_dot(x_true, u_opt)*dt
 
         # Store for plotting
         x_traj.append(x_true.copy())
@@ -401,28 +401,7 @@ def sim(sim_params, case):
         key=lambda x: x[1]  # sort by k
     )
 
-    fig, ax, anim = animate_patrol(x_traj, obs_traj, goal1, goal2, goal_switches_list, safe_radius)
-
-    plt.show()
-
-    def anim_save_progress(desc="Saving animation"):
-        pbar = {"obj": None}  # mutable holder
-
-        def progress(i, n):
-            if pbar["obj"] is None:
-                pbar["obj"] = tqdm(total=n, desc=desc, unit="frame")
-            pbar["obj"].update(1)
-            if i + 1 == n:
-                pbar["obj"].close()
-
-        return progress
-
-    anim.save(
-        "traj.gif",
-        dpi=150,
-        writer="pillow",
-        progress_callback=anim_save_progress(),
-    )
+    _, _, anim = animate_patrol(x_traj, obs_traj, goal1, goal2, goal_switches_list, safe_radius)
 
     exp_data = ExperimentData(
         x_traj=np.array(x_traj),
@@ -439,44 +418,14 @@ def sim(sim_params, case):
         grad_V_list = grad_V_list
     )
 
-    return exp_data, logs
+    return exp_data, logs, anim
 
-def batch(N=3, case="cos_sim"):
-    base_dir = os.path.join(os.getcwd(), "Results")
-    os.makedirs(base_dir, exist_ok=True)
-
-    # tqdm progress bar over all experiments
-    for i in tqdm(range(N), desc="Randomized experiments", unit="exp"):
-        # --- Randomize parameters ---
-        sim_params = randomized_sim_params(i)
-
-        # --- Run simulation ---
-        exp_data, logs = sim(sim_params, case)
-
-        # --- Prepare output folder ---
-        exp_dir = os.path.join(base_dir, "batch", case, str(i))
-        os.makedirs(exp_dir, exist_ok=True)
-
-        # --- Generate and save plots ---
-        generate_plots(exp_data, logs, sim_params, save=True, output_dir=exp_dir)
-
-        tqdm.write(f"Saved results for experiment {i} → {exp_dir}")
-
-    print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
-
-def main(case):
+def main(case, save=False):
     sim_params = fixed_sim_params()
-    exp_data, logs = sim(sim_params, case)
-    # sim(sim_params, case)
-    generate_plots(exp_data, logs, sim_params, save=False)
+    exp_data, logs, anim = sim(sim_params, case)
+    animate(anim, f"patrolling_traj_{case}", save)   
+    generate_plots(exp_data, save)
+    sim_info(sim_params, logs, save) 
 
 if __name__ == "__main__":
-
-    RUN_BATCH = False # set False to run single experiment
-
-    if RUN_BATCH:
-        for case in ["no_switch", "barrier", "cos_sim", "mixed"]:
-            print(f"------- Case ------- {case}")
-            batch(N=500, case=case) # no_switch, barrier, cos_sim, mixed
-    else:
-        main(case = "cos_sim")
+        main(case = "cos_sim", save=False)

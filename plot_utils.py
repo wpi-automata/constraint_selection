@@ -8,6 +8,8 @@ from pprint import pprint
 from matplotlib.animation import FuncAnimation
 from matplotlib.widgets import Button
 
+from tqdm import tqdm
+
 @dataclass
 class ExperimentData:
     x_traj: np.ndarray
@@ -33,7 +35,7 @@ class ExperimentData:
     g_list: Optional[List] = None
     D_list: Optional[List] = None
 
-def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
+def generate_plots(exp, save=False, output_dir=None):
 
     x_traj         = exp.x_traj
     goal1          = exp.goal1
@@ -249,7 +251,7 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     fig_gv.suptitle("∇h(x), ∇V(x), and θ over Time (Color-Coded by Active CLF)")
     
     if save:
-        # --- Ensure "Results" folder exists in current directory ---
+
         if output_dir is None:
             output_dir = os.path.join(os.getcwd(), "Results")
             os.makedirs(output_dir, exist_ok=True)
@@ -258,20 +260,52 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
         fig_gv.savefig(os.path.join(output_dir, "gradients_D.png"), dpi=300)
         plt.close(fig); plt.close(fig_gv)
 
+        print(f"\n Saved figures to {output_dir}")
+    else:
+        plt.show()
+
+def sim_info(sim_params, sim_logs, save=False, output_dir=None):
+    if save:
+        if output_dir is None:
+            output_dir = os.path.join(os.getcwd(), "Results")
+            os.makedirs(output_dir, exist_ok=True)
+        
         with open(f"{output_dir}/sim_params.txt", "w") as f:
             pprint(sim_params, stream=f, width=100, sort_dicts=False)
         
         with open(f"{output_dir}/sim_log.txt", "w") as f:
-            f.write("\n".join(logs))
+            f.write("\n".join(sim_logs))
 
-        print(f"\n Saved results to {output_dir}")
+        print(f"\n Saved sim_info to {output_dir}")
+        
     else:
         print("\n=== Sim Params ===")
         pprint(sim_params, width=100, sort_dicts=False)
 
         print("\n=== Simulation Log ===")
-        print("\n".join(logs))
+        print("\n".join(sim_logs))
 
+def animate(anim, save_name, save=False):
+    if save:
+        def anim_save_progress(desc="Saving animation"):
+            pbar = {"obj": None}  # mutable holder
+
+            def progress(i, n):
+                if pbar["obj"] is None:
+                    pbar["obj"] = tqdm(total=n, desc=desc, unit="frame")
+                pbar["obj"].update(1)
+                if i + 1 == n:
+                    pbar["obj"].close()
+
+            return progress
+
+        anim.save(
+            f"{save_name}.gif",
+            dpi=150,
+            writer="pillow",
+            progress_callback=anim_save_progress(),
+        )
+    else:
         plt.show()
 
 def animate_patrol(
@@ -421,7 +455,7 @@ def animate_patrol(
 
     return fig, ax, anim
 
-def competing_agents(
+def animate_competing_agents(
     x_traj,
     agent2_traj,
     goal1,

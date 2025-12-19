@@ -11,7 +11,7 @@ from jaxopt import BoxOSQP as OSQP
 from sim_setup import *
 from deadlock_proximity import prox_func, signed_prox_func
 
-from plot_utils import ExperimentData, generate_plots
+from plot_utils import ExperimentData, generate_plots, sim_info
 
 from controls import vanilla_cbf_circle as cbf
 from controls import vanilla_clf as clf
@@ -213,20 +213,6 @@ def sim(sim_params, case):
         D2 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_measured, 
                 clf=fixed_goal_clf2,
                 grad_h = grad_h_x)
-        
-        # D1 = prox_func(x_measured, 
-        #         Q=jnp.eye(len(x_measured)),
-        #         clf=fixed_goal_clf1,
-        #         f=dynamics.f(x_measured),
-        #         g=dynamics.g(x_measured),
-        #         grad_h = grad_h_x)
-        
-        # D2 = prox_func(x_measured, 
-        #         Q=jnp.eye(len(x_measured)),
-        #         clf=fixed_goal_clf2,
-        #         f=dynamics.f(x_measured),
-        #         g=dynamics.g(x_measured),
-        #         grad_h = grad_h_x)
 
         v_x_list.append(v_x)
         v_y_list.append(v_y)
@@ -322,7 +308,7 @@ def sim(sim_params, case):
 
         u_opt_list.append(u_opt)
         
-        x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)
+        x_true = x_true + (dynamics.f(x_true) + dynamics.g(x_true) @ u_opt)*dt
 
         # Store for plotting
         x_traj.append(x_true.copy())
@@ -382,17 +368,19 @@ def batch(N=3, case="cos_sim"):
         exp_dir = os.path.join(base_dir, "batch", case, str(i))
         os.makedirs(exp_dir, exist_ok=True)
 
-        # --- Generate and save plots ---
-        generate_plots(exp_data, logs, sim_params, save=True, output_dir=exp_dir)
+        # --- Generate and save plots and sim info ---
+        generate_plots(exp_data, save=True, output_dir=exp_dir)
+        sim_info(sim_params, logs, save=True, output_dir=exp_dir)
 
         tqdm.write(f"Saved results for experiment {i} → {exp_dir}")
 
     print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
 
-def main(case):
+def main(case, save=False):
     sim_params = fixed_sim_params()
     exp_data, logs = sim(sim_params, case)
-    generate_plots(exp_data, logs, sim_params, save=False)
+    generate_plots(exp_data, save, None)
+    sim_info(sim_params, logs, save)
 
 if __name__ == "__main__":
 
