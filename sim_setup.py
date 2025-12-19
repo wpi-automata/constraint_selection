@@ -1,5 +1,5 @@
 
-from dynamics import SimpleDynamics
+from Dynamics import SimpleDynamics
 import numpy as np
 import random
 import jax.numpy as jnp
@@ -136,13 +136,13 @@ def randomized_sim_params(seed=None):
 
 def fixed_sim_params():
     # --- Simulation parameters ---
-    dt = 0.1
+    dt = 0.01
     N = 2000
     clf_slack_penalty = 1.0
     safe_radius = 0.5
     clf_gain = 10.0
     cbf_gain = 1.0
-    U_MAX = 0.01 * jnp.array([1.0, 1.0])
+    U_MAX = 1.0*jnp.array([1.0, 1.0])
     m = len(U_MAX)
     var_dim = m + 1
 
@@ -151,12 +151,12 @@ def fixed_sim_params():
     # --- Thresholds ---
     min_dwell_time_threshold = 8.0
     last_switch_time = -min_dwell_time_threshold
-    cbf_threshold = 0.1 # 0.00025
+    cbf_threshold = 0.5 # 0.00025
     clf_completion_threshold = 0.01
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-1.0, 0.0]) 
+    x_true = np.array([-1.0, -1.0]) 
     goal1 = np.array([-1.0, 2.0])
     goal2 = np.array([1.0, 2.0])
     obstacle = np.array([-0.5, 0.75])

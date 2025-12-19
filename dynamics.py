@@ -1,6 +1,33 @@
 import jax.numpy as jnp
 from functools import partial
 import jax
+from abc import ABC
+
+
+class ControlAffineDynamics(ABC):
+    def __init__(self, Q=None):
+        Q: jnp.ndarray
+        """
+        Base class for dynamics.
+
+        Args:
+            Q (jnp.ndarray, optional): Process covariance matrix. Defaults to None.
+        """
+        self.state_dim=0
+        self.name="Control Affine Dynamics"
+        if Q is None:
+            self.Q = jnp.eye(self.state_dim)
+        else:
+            self.Q = Q
+
+        def f(self, x):
+            pass
+        
+        def g(self, x):
+            pass
+        
+        def x_dot(self, x, u):
+            pass
 
 class SingleIntegrator1D:
     """1D Single Integrator Dynamics with Drift: dx/dt = a * x + u"""
@@ -51,7 +78,7 @@ class NonLinearSingleIntegrator1D:
     def x_dot(self, x, u):
         return self.f(x)+ self.g(x) @ u
 
-class SimpleDynamics:
+class SimpleDynamics(ControlAffineDynamics):
     """Simple system dynamics: dx/dt = f(x) + g(x) u"""
     
     def __init__(self, Q=None):
