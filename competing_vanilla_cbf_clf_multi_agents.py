@@ -52,7 +52,7 @@ def sim(sim_params, case):
     fixed_goal_clf1 = partial(clf, goal=goal1)
     fixed_goal_clf2 = partial(clf, goal=goal2)
 
-    clf_list = {}
+    clf_list = [fixed_goal_clf1, fixed_goal_clf2]
 
     agent_list = [Agent(0, x_true, dynamics, U_MAX, clf_list),
                   Agent(1, agent2_pos, dynamics, U_MAX, clf_list)]
@@ -74,13 +74,15 @@ def sim(sim_params, case):
     
     # -------------------------------------------------- Initial agent setup --------------------------------------------------
     # Init agent 1    
-    conflict_data, cbf_list = get_conflict_data(agent_list[0], agent_list, safe_radius, gauss_scale_factor)
+    conflict_data, clf_data_list, cbf_list = get_conflict_data(agent_list[0], agent_list, safe_radius, gauss_scale_factor)
     agent_list[0].cbf_list = cbf_list
+    agent_list[0].clf_data_list = clf_data_list
     agent_list[0].update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, 0)
 
     # Init agent 2
-    conflict_data, cbf_list = get_conflict_data(agent_list[1], agent_list, safe_radius, gauss_scale_factor)
+    conflict_data, clf_data_list, cbf_list = get_conflict_data(agent_list[1], agent_list, safe_radius, gauss_scale_factor)
     agent_list[1].cbf_list = cbf_list
+    agent_list[1].clf_data_list = clf_data_list
     agent_list[1].update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, 0)
     
     # -------------------------------------------------- QP Function -----------------------------------------------------------
@@ -141,13 +143,14 @@ def sim(sim_params, case):
         for agent in agent_list:
 
             # Update current clf
-            conflict_data, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
+            conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
             agent.cbf_list = cbf_list
+            agent.clf_data_list = clf_data_list
             agent.update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, k)
 
             # Calculate control input
             h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_list_arrays()
-            sol = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX) # no obstacle information requried 
+            sol = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
             u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
             u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
 
@@ -160,6 +163,8 @@ def sim(sim_params, case):
 
             if agent.id == 0:
                 D_list.append([agent.cos_sim, agent.cos_sim])
+                grad_V_list.append(agent.grad_V)
+                grad_h_list.append(cbf_list[0]["grad_h"])
 
         # Store for plotting
         agent_traj.append(current_agent_pos)

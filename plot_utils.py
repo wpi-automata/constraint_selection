@@ -196,14 +196,14 @@ def generate_plots(exp, save=False, output_dir=None):
     grad_h_array = np.array(grad_h_list)
 
     # # --- Plot ∇h(x) components ---
-    # for i, (goal_id, start_idx) in enumerate(goal_switches):
-    #     color = goal_colors.get(goal_id, "gray")
-    #     end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
-    #     t_seg = time[start_idx:end_idx + 1]
-    #     gradh_seg = grad_h_array[start_idx:end_idx + 1]
-    #     ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x" if i == 0 else "")
-    #     if gradh_seg.shape[1] > 1:
-    #         ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂y" if i == 0 else "")
+    for i, (goal_id, start_idx) in enumerate(goal_switches):
+        color = goal_colors.get(goal_id, "gray")
+        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
+        t_seg = time[start_idx:end_idx + 1]
+        gradh_seg = grad_h_array[start_idx:end_idx + 1]
+        ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x" if i == 0 else "")
+        if gradh_seg.shape[1] > 1:
+            ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂y" if i == 0 else "")
 
     ax_gradh.set_title("Gradient of h over time")
     ax_gradh.set_ylabel("∇h components")
@@ -212,19 +212,19 @@ def generate_plots(exp, save=False, output_dir=None):
 
     seen = set()
     # --- Plot ∇V(x) components ---
-    # for i, (goal_id, start_idx) in enumerate(goal_switches):
-    #     color = goal_colors.get(goal_id, "gray")
-    #     end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
-    #     t_seg = time[start_idx:end_idx + 1]
-    #     grad_seg = grad_V_array[start_idx:end_idx + 1]
+    for i, (goal_id, start_idx) in enumerate(goal_switches):
+        color = goal_colors.get(goal_id, "gray")
+        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
+        t_seg = time[start_idx:end_idx + 1]
+        grad_seg = grad_V_array[start_idx:end_idx + 1]
         
-    #     # Only add label once per CLF
-    #     label1 = f"∂V/∂x (CLF {goal_id})" if goal_id not in seen else None
-    #     label2 = f"∂V/∂y (CLF {goal_id})" if goal_id not in seen else None
-    #     seen.add(goal_id)
+        # Only add label once per CLF
+        label1 = f"∂V/∂x (CLF {goal_id})" if goal_id not in seen else None
+        label2 = f"∂V/∂y (CLF {goal_id})" if goal_id not in seen else None
+        seen.add(goal_id)
 
-    #     ax_gradV.plot(t_seg, grad_seg[:, 0], color=color, label=label1)
-    #     ax_gradV.plot(t_seg, grad_seg[:, 1], color=color, linestyle="--", label=label2)
+        ax_gradV.plot(t_seg, grad_seg[:, 0], color=color, label=label1)
+        ax_gradV.plot(t_seg, grad_seg[:, 1], color=color, linestyle="--", label=label2)
 
     ax_gradV.set_title("Gradient of V over time")
     ax_gradV.set_ylabel("∇V components")

@@ -3,8 +3,6 @@ from jax.scipy.stats import norm
 from functools import partial
 from controls import vanilla_cbf_circle as cbf
 
-from jax.scipy.stats import norm
-
 def combine_conflict_data(agent, clf_list, cbf_list, gauss_scale_factor):
     """
     Returns list of dicts:
@@ -30,8 +28,8 @@ def combine_conflict_data(agent, clf_list, cbf_list, gauss_scale_factor):
                 * norm.pdf(h, loc=0.0, scale=gauss_scale_factor * 0.4)
                 * signed_prox_func_grad_based(agent.pos, grad_V, grad_h)
             )
-
-            dv_list.append({"D": D, "V": V, "L_f_V": L_f_V, "L_g_V": L_g_V, "clf_id": clf_id, "cbf_id": cbf_id})
+            
+            dv_list.append({"D": D, "V": V, "L_f_V": L_f_V, "L_g_V": L_g_V, "clf_id": clf_id, "cbf_id": cbf_id, "grad_V": grad_V})
 
     return dv_list
 
@@ -53,4 +51,4 @@ def get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor):
 
     conflict_list = combine_conflict_data(agent, clf_list, cbf_list, gauss_scale_factor)
 
-    return conflict_list, cbf_list
+    return conflict_list, clf_list, cbf_list

@@ -137,12 +137,12 @@ def randomized_sim_params(seed=None):
 def fixed_sim_params():
     # --- Simulation parameters ---
     dt = 0.01
-    N = 500
+    N = 1000
     clf_slack_penalty = 1.0
     safe_radius = 0.5
     clf_gain = 10.0
     cbf_gain = 1.0
-    U_MAX = 1.0*jnp.array([1.0, 1.0])
+    U_MAX = 10.0*jnp.array([1.0, 1.0])
     m = len(U_MAX)
     var_dim = m + 1
 

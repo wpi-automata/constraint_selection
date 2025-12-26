@@ -64,11 +64,13 @@ class Agent(Entity):
         self.clf_list = clf_list
         self.clf_completion_list = [False] * len(clf_list)
         self.cbf_list = []
+        self.clf_data_list = []
         self.logs = []
         self.goal_switches = {}
         self.lowest_CLF_value = jnp.inf
         self.lowest_CLF = None
         self.lowest_CLF_pos = None
+        self.grad_V = None
 
     def __repr__(self):
 
@@ -102,23 +104,35 @@ class Agent(Entity):
         ### 3. Select lowest-conflict CLF
         sorted_candidate_CLFs = [c for c in candidate_CLFs if float(c["D"]) <= 1 - similarity_threshold]
 
+        best = None
+
         ### 4. Set values based on selected candidate: 
-        if not len(sorted_candidate_CLFs) == 0: # No candidate CLF found, probably only 1 goal left
+        if not len(sorted_candidate_CLFs) == 0: # No candidate CLF found, probably only 1 goal left that is conflicted
             best = min(sorted_candidate_CLFs, key=lambda c: float(c["D"]))
 
-            # Switch if current option is not the best
-            if self.current_clf != best["clf_id"]:
-                self.current_clf = best["clf_id"]
-                self.V = best["V"]
-                self.L_f_V = best["L_f_V"]
-                self.L_g_V = best["L_g_V"]
-                self.cos_sim = float(best["D"])
-                self.logs.append(f"[Switch] Agent {self.id} switched to goal {item['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
-                self.goal_switches[k] = self.current_clf
-                if self.V < self.lowest_CLF_value:
-                    self.lowest_CLF_value = self.V 
-                    self.lowest_CLF = self.current_clf
-                    self.lowest_CLF_pos = self.pos
+        # Switch if current option is not the best
+        if best is not None and self.current_clf != best["clf_id"]:
+            self.current_clf = best["clf_id"]
+            self.logs.append(f"[Switch] Agent {self.id} switched to goal {best['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+            self.goal_switches[k] = self.current_clf
+
+            self.V = best["V"]
+            self.L_f_V = best["L_f_V"]
+            self.L_g_V = best["L_g_V"]
+            self.grad_V = best["grad_V"]
+            self.cos_sim = float(best["D"])
+        else: # Just update current clf data
+            self.V = self.clf_data_list[self.current_clf]["V"]
+            self.L_f_V = self.clf_data_list[self.current_clf]["L_f_V"]
+            self.L_g_V = self.clf_data_list[self.current_clf]["L_g_V"]
+            self.grad_V = self.clf_data_list[self.current_clf]["grad_V"] 
+            # self.cos_sim # FIGURE OUT HOW TO UPDATE THIS!
+
+        if self.V < self.lowest_CLF_value:
+            self.lowest_CLF_value = self.V 
+            self.lowest_CLF = self.current_clf
+            self.lowest_CLF_pos = self.pos
+            
 
     def get_cbf_list_arrays(self):
 
