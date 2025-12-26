@@ -137,7 +137,7 @@ def randomized_sim_params(seed=None):
 def fixed_sim_params():
     # --- Simulation parameters ---
     dt = 0.01
-    N = 2000
+    N = 500
     clf_slack_penalty = 1.0
     safe_radius = 0.5
     clf_gain = 10.0
@@ -156,7 +156,7 @@ def fixed_sim_params():
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-1.0, -1.0]) 
+    x_true = np.array([-3.0, -3.0]) 
     goal1 = np.array([-1.0, 2.0])
     goal2 = np.array([1.0, 2.0])
     obstacle = np.array([-0.5, 0.75])

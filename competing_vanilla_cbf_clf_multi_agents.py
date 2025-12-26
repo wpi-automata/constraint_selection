@@ -1,4 +1,3 @@
-import os
 import numpy as np
 from tqdm import tqdm
 from functools import partial
@@ -18,7 +17,9 @@ from controls import vanilla_cbf_circle as cbf
 from controls import vanilla_clf as clf
 from sensor import ubiased_noisy_sensor as sensor
 
-from Entities import Entity
+from sim_utils import *
+
+from Entities import Agent
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
@@ -45,179 +46,76 @@ def sim(sim_params, case):
         sim_params["goal1"], sim_params["goal2"], sim_params["obstacle"],
     )
 
-    agent_1 = Entity(x_true, dynamics, U_MAX)
-    agent_2 = Entity(agent2_pos, dynamics, 0.5*U_MAX)
+    CLFs = [1, 2]
 
-    gauss_scale_factor = 20
+    # Define list of CLFs
+    fixed_goal_clf1 = partial(clf, goal=goal1)
+    fixed_goal_clf2 = partial(clf, goal=goal2)
 
-    solver = OSQP()
+    clf_list = {}
+
+    agent_list = [Agent(0, x_true, dynamics, U_MAX, clf_list),
+                  Agent(1, agent2_pos, dynamics, U_MAX, clf_list)]
 
     logs = []
-
-    x_traj = []  # agent trajectory
-    u_traj = []  # agent control inputs
-    agent2_traj = [] # osbtacle trajectory
-
     grad_V_list = []
     grad_h_list = []
-
     D_list = []
-
     data = {}
     data["V1"] = []
     data["V2"] = []
     data["CBF"] = []
 
-    x_traj.append(agent_1.pos)
-    agent2_traj.append(agent_2.pos)
+    gauss_scale_factor = 10
+    solver = OSQP()
 
-    grad_V = grad(clf, argnums=0) # ∇V(x)
-    grad_h = grad(cbf, argnums=0) # ∇h(x) 
-
-    fixed_goal_clf1 = partial(clf, goal=goal1)
-    fixed_goal_clf2 = partial(clf, goal=goal2)
-
-    def get_function_values(x, obs_pos, u_opt, goal_1, goal_2):
-
-        # Record speed
-        x_dot = (dynamics.f(x) + dynamics.g(x) @ u_opt)
-        v_x = x_dot[0]
-        v_y = x_dot[1]
-
-        # Compute CLF components based on belief (x)
-        V1 = clf(x, goal_1)
-        grad_V1_x = grad_V(x, goal_1)
-        L_f_V1 = jnp.dot(grad_V1_x.T, dynamics.f(x))
-        L_g_V1 = jnp.dot(grad_V1_x.T, dynamics.g(x))
-
-        V2 = clf(x, goal_2)
-        grad_V2_x = grad_V(x, goal_2)
-        L_f_V2 = jnp.dot(grad_V2_x.T, dynamics.f(x))
-        L_g_V2 = jnp.dot(grad_V2_x.T, dynamics.g(x))
-
-        # Compute CBF components based on belief (x)
-        h = cbf(x, obs_pos, safe_radius)
-        grad_h_x = grad_h(x, obs_pos, safe_radius)
-        L_f_h = jnp.dot(grad_h_x.T, dynamics.f(x))
-        L_g_h = jnp.dot(grad_h_x.T, dynamics.g(x))
-
-        return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1_x, grad_V2_x, grad_h_x
+    agent_traj = []
+    u_traj = []
     
-    get_function_values_cpu = jit(get_function_values, backend='cpu')
-    # -------------------------------------------------- Initial agent setup -----------------------------------------------------------
+    # -------------------------------------------------- Initial agent setup --------------------------------------------------
+    # Init agent 1    
+    conflict_data, cbf_list = get_conflict_data(agent_list[0], agent_list, safe_radius, gauss_scale_factor)
+    agent_list[0].cbf_list = cbf_list
+    agent_list[0].update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, 0)
 
-    # In the beginning, select the CLF that's easier to reach
-    V = None
-    L_f_V = None
-    L_g_V = None
-    grad_V_value = None
-    similarity_angle = None
-
-    CLFs = [1, 2]
-    _, _, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(agent_1.pos,
-                                                                                                                    agent_2.pos, u_opt,
-                                                                                                                    goal1,
-                                                                                                                    goal2)
-
-    clf_values = np.array([V1, V2])
-    reached_goal = [False, False]
-
-    D1 = gauss_scale_factor*norm.pdf(h, loc=0.0, scale=gauss_scale_factor*0.4)*signed_prox_func(agent_1.pos, 
-                clf=fixed_goal_clf1,
-                grad_h = grad_h_x)
-        
-    D2 = gauss_scale_factor*norm.pdf(h, loc=0.0, scale=gauss_scale_factor*0.4)*signed_prox_func(agent_1.pos, 
-            clf=fixed_goal_clf2,
-            grad_h = grad_h_x)
-
-    if V2 < V1:
-        current_clf = CLFs[1]
-        V = V2
-        L_f_V = L_f_V2
-        L_g_V = L_g_V2
-        grad_V_value = grad_V2
-        similarity_angle = D2
-    else:
-        current_clf = CLFs[0]
-        V = V1
-        L_f_V = L_f_V1
-        L_g_V = L_g_V1
-        grad_V_value = grad_V1
-        similarity_angle = D1
-
-    combined_condition = False
-
-    cbf_constraint = h <= cbf_threshold
-    similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
-
-    if case == "barrier":
-        combined_condition = cbf_constraint
-    elif case == "cos_sim":
-        combined_condition = similarity_angle_constraint
-    elif case == "mixed":
-        combined_condition = cbf_constraint or similarity_angle_constraint
+    # Init agent 2
+    conflict_data, cbf_list = get_conflict_data(agent_list[1], agent_list, safe_radius, gauss_scale_factor)
+    agent_list[1].cbf_list = cbf_list
+    agent_list[1].update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, 0)
     
-    if combined_condition:
-        if current_clf == CLFs[0] and not reached_goal[1]:
-            current_clf = CLFs[1]
-        elif current_clf == CLFs[1]  and not reached_goal[0]:
-            current_clf = CLFs[0]
-
-    goal_switches = {}
-    goal_switches[0] = current_clf
-    
-    # -------------------------------------------------- Initial agent2 setup -----------------------------------------------------------
-
-    # Use the same function to get CLF values for agent2tacle
-    _, _, agent2_V1, agent2_L_f_V1, agent2_L_g_V1, agent2_V2, agent2_L_f_V2, agent2_L_g_V2, _, _, _, _, _, _ = get_function_values_cpu(agent_2.pos,
-                                                                                                                 agent_1.pos,
-                                                                                                                 u_opt,
-                                                                                                                 goal1,
-                                                                                                                 goal2)
-
-    agent2_reached_goal = [False, False]
-
-    current_agent2_clf = None
-    agent2_V = None
-    agent2_L_f_V = None
-    agent2_L_g_V = None
-
-    # if current_clf == CLFs[1]:
-    #     current_agent2_clf = CLFs[1]
-    #     agent2_V = agent2_V2
-    #     agent2_L_f_V = agent2_L_f_V2
-    #     agent2_L_g_V = agent2_L_g_V2
-    # else:
-    current_agent2_clf = CLFs[0]
-    agent2_V = agent2_V1
-    agent2_L_f_V = agent2_L_f_V1
-    agent2_L_g_V = agent2_L_g_V1
-
     # -------------------------------------------------- QP Function -----------------------------------------------------------
 
-    def solve_qp(V, L_f_V, L_g_V, h, L_f_h, L_g_h, u_max):
+    def solve_qp(V, L_f_V, L_g_V, h_stack, L_f_h_stack, L_g_h_stack, u_max):
         # QP Matrices
         Q = jnp.eye(var_dim)
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
 
         c = jnp.zeros(3)  # No linear cost term (nominal control is accounted for in CLFs)
-        
+
+        h_stack     = jnp.concatenate([h_stack,     jnp.array([1.23], dtype=jnp.float32)])
+        L_f_h_stack = jnp.concatenate([L_f_h_stack, jnp.array([0.45], dtype=jnp.float32)])
+        L_g_h_stack = jnp.concatenate(
+            [L_g_h_stack, jnp.array([[0.8, -2.1]], dtype=jnp.float32)],
+            axis=0
+        )
+
         A = jnp.vstack([
             jnp.concatenate((L_g_V, jnp.array([-1.0])))[None, :],
-            jnp.concatenate((-L_g_h, jnp.array([0.0])))[None, :],
+            jnp.hstack([-L_g_h_stack, jnp.zeros(((L_g_h_stack.shape)[0], 1))]),
             jnp.eye(var_dim)
         ])
     
         u = jnp.hstack([
             (-L_f_V - clf_gain * V).squeeze(),
-            (L_f_h.squeeze() + cbf_gain * h).squeeze(), # CBF constraint
+            # (L_f_h.squeeze() + cbf_gain * h).squeeze(), # CBF constraint
+            (L_f_h_stack + cbf_gain * h_stack).squeeze(), # CBF constraint
             u_max, 
             jnp.inf # no upper limit on slack
         ])
 
         l = jnp.hstack([
             -jnp.inf, # No lower limit on CLF condition
-            -jnp.inf, # No lower limit on CBF condition
+            -jnp.inf*jnp.ones(h_stack.shape), # No lower limit on CBF condition
             -u_max,
             0.0 # slack can't be negative
         ])
@@ -226,6 +124,7 @@ def sim(sim_params, case):
         return sol
 
     solve_qp_cpu = jit(solve_qp, backend='cpu')
+    # solve_qp_cpu = solve_qp
     # -------------------------------------------------- Sim Loop -----------------------------------------------------------
 
     end_iter = N - 1 # In case the simulation DOESN'T exit early, end_iter will just fall back on the default value: the max number of iterations.
@@ -234,183 +133,72 @@ def sim(sim_params, case):
     for k in tqdm(range(N), desc="Simulating"):
         t = k * dt
 
-        # ----------- Update agent2 -----------
+        # ----------- Update Agent 0 -----------
 
-        if agent2_V is None and agent2_L_f_V is None and agent2_L_g_V is None:
-            agent2_V = agent2_V1
-            agent2_L_f_V = agent2_L_f_V1
-            agent2_L_g_V = agent2_L_g_V1
+        current_agent_pos = []
+        current_u = []
 
-        _, _, agent2_V1, agent2_L_f_V1, agent2_L_g_V1, agent2_V2, agent2_L_f_V2, agent2_L_g_V2, _, _, _, agent2_grad_V1, agent2_grad_V2, _ = get_function_values_cpu(agent_2.pos, 
-                                                                                                                                            agent_1.pos,
-                                                                                                                                            u_opt,
-                                                                                                                                            goal1,
-                                                                                                                                            goal2)
+        for agent in agent_list:
 
-        if not agent2_reached_goal[0] and agent2_V1 <= clf_completion_threshold:
-            agent2_reached_goal[0] = True
-            agent2_reached_goal[1] = False
+            # Update current clf
+            conflict_data, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
+            agent.cbf_list = cbf_list
+            agent.update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, k)
 
-        if not agent2_reached_goal[1] and agent2_V2 <= clf_completion_threshold:
-            agent2_reached_goal[1] = True
-            agent2_reached_goal[0] = False
+            # Calculate control input
+            h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_list_arrays()
+            sol = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX) # no obstacle information requried 
+            u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
+            u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
 
-        if current_agent2_clf != CLFs[1] and agent2_reached_goal[0] == True and agent2_reached_goal[1] == False:
-            current_agent2_clf = CLFs[1]
-
-        elif current_agent2_clf != CLFs[0] and agent2_reached_goal[1] == True and agent2_reached_goal [0] == False:
-            current_agent2_clf = CLFs[0]
-
-        if current_agent2_clf == CLFs[0]:
-            agent2_V = agent2_V1
-            agent2_L_f_V = agent2_L_f_V1
-            agent2_L_g_V = agent2_L_g_V1
-
-        elif current_agent2_clf == CLFs[1]:
-            agent2_V = agent2_V2
-            agent2_L_f_V = agent2_L_f_V2
-            agent2_L_g_V = agent2_L_g_V2
-
-        agent2_sol = solve_qp_cpu(agent2_V, agent2_L_f_V, agent2_L_g_V, 0, 0, jnp.zeros((2, )), agent_2.U_MAX) # no obstacle information requried 
-
-        agent2_u_sol = jnp.array([agent2_sol.primal[0][:2]]).reshape(-1, 1)
-        agent2_u_opt = jnp.clip(agent2_u_sol, -agent_2.U_MAX.reshape(-1,1), agent_2.U_MAX.reshape(-1,1)).flatten()
-        
-        agent_2.pos = agent_2.pos + agent_2.x_dot(agent2_u_opt)*dt
-
-        agent2_traj.append(agent_2.pos)
-
-        # ----------- Update Agent ------------
-
-        # Get reading from sensor
-        x_measured = sensor(agent_1.pos, t, std=0.001)
-
-        _, _, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(agent_1.pos, agent_2.pos, u_opt,
-                                                                                                                            goal1,
-                                                                                                                            goal2)
-
-
-        clf_values[0] = V1
-        clf_values[1] = V2
-
-        D1 = gauss_scale_factor*norm.pdf(h, loc=0.0, scale=gauss_scale_factor*0.4)*signed_prox_func(x_measured, 
-                clf=fixed_goal_clf1,
-                grad_h = grad_h_x)
-        
-        D2 = gauss_scale_factor*norm.pdf(h, loc=0.0, scale=gauss_scale_factor*0.4)*signed_prox_func(x_measured, 
-                clf=fixed_goal_clf2,
-                grad_h = grad_h_x)
-
-        D_list.append([D1, D2])
-
-        if V is None and L_f_V is None and L_g_V is None and similarity_angle is None:
-            V = V1
-            L_f_V = L_f_V1
-            L_g_V = L_g_V1
-            similarity_angle = D1
-
-        if not reached_goal[0] and V1 <= clf_completion_threshold:
-            reached_goal[0] = True
-            logs.append(f"Reached goal 1 at {t:.3f} and x = {np.round(x_measured, 3)}")
-
-        if not reached_goal[1] and V2 <= clf_completion_threshold:
-            reached_goal[1] = True
-            logs.append(f"Reached goal 2 at {t:.3f} and x = {np.round(x_measured, 3)}")
-
-        if not case == "no_switch":
-
-            time_constraint = t - last_switch_time >= min_dwell_time_threshold
-
-            cbf_constraint = h <= cbf_threshold
-            similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
-
-            if case == "barrier":
-                combined_condition = cbf_constraint
-            elif case == "cos_sim":
-                combined_condition = similarity_angle_constraint
-            elif case == "mixed":
-                combined_condition = cbf_constraint or similarity_angle_constraint
+            # Update agent position
+            agent.pos = agent.pos + agent.x_dot(u_opt)*dt
             
-            if time_constraint:
-                if combined_condition:
-                    last_switch_time = t
+            # Store traj and u for this agent
+            current_agent_pos.append(agent.pos)
+            current_u.append(current_u)
 
-                    if current_clf == CLFs[0] and not reached_goal[1]:
-                        current_clf = CLFs[1]
-                    elif current_clf == CLFs[1]  and not reached_goal[0]:
-                        current_clf = CLFs[0]
-
-                    goal_switches[k] = current_clf
-                    logs.append(f"[CBF/Sim_Ang] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
-                else:
-                    smallest_clf = np.argmin(clf_values)
-                    if smallest_clf != clf_values[current_clf - 1] and not reached_goal[smallest_clf]:
-                            current_clf = int(smallest_clf) + 1
-                            goal_switches[k] = current_clf
-                            logs.append(f"[Smallest_CLF] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
-
-        if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
-            current_clf = CLFs[1]
-
-            goal_switches[k] = current_clf
-            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
-
-        elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
-            current_clf = CLFs[0]
-
-            goal_switches[k] = current_clf
-            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
-
-        if current_clf == CLFs[0]:
-            V = V1
-            L_f_V = L_f_V1
-            L_g_V = L_g_V1
-            similarity_angle = D1
-            grad_V_value = grad_V1
-
-        elif current_clf == CLFs[1]:
-            V = V2
-            L_f_V = L_f_V2
-            L_g_V = L_g_V2
-            similarity_angle = D2
-            grad_V_value = grad_V2
-
-        grad_V_list.append(grad_V_value)
-        grad_h_list.append(grad_h_x)
-        
-        sol = solve_qp_cpu(V, L_f_V, L_g_V,
-                        h, L_f_h, L_g_h, U_MAX)
-
-        u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
-        u_opt = jnp.clip(u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
-        
-        agent_1.pos = agent_1.pos + agent_1.x_dot(u_opt)*dt
+            if agent.id == 0:
+                D_list.append([agent.cos_sim, agent.cos_sim])
 
         # Store for plotting
-        x_traj.append(agent_1.pos)
-        u_traj.append(u_opt)
-        data["V1"].append(V1)
-        data["V2"].append(V2)
-        data["CBF"].append(h)
+        agent_traj.append(current_agent_pos)
+        u_traj.append(current_u)
 
-        if reached_goal[0] == True and reached_goal[1] == True:
-            end_iter = k
-            logs.append(f"Completion time: {t:.3f}")
+        data["V1"].append(fixed_goal_clf1(agent_list[0].pos))
+        data["V2"].append(fixed_goal_clf2(agent_list[0].pos))
+        data["CBF"].append(cbf(agent_list[0].pos, agent_list[1].pos, safe_radius))
+
+        experiment_complete = True
+
+        for agent in agent_list:
+            experiment_complete = experiment_complete and all(agent.clf_completion_list) # check if all goals for this agent have been reached
+            
+        if experiment_complete:
             break
 
     goal_switches_list = sorted(
-        [(goal_id, k) for k, goal_id in goal_switches.items()],
+        [(goal_id, k) for k, goal_id in agent_list[0].goal_switches.items()],
         key=lambda x: x[1]  # sort by k
     )
 
-    _, _, anim = animate_competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list, safe_radius)
+    # Combine logs for all agents
+    for agent in agent_list:
+        logs = logs + agent.logs
+
+    print(f"Agent 0 lowest clf {agent_list[0].lowest_CLF} at : {agent_list[0].lowest_CLF_value} and x = {agent_list[0].lowest_CLF_pos}")
+    print(f"Agent 1 lowest clf {agent_list[1].lowest_CLF} at : {agent_list[1].lowest_CLF_value} and x = {agent_list[1].lowest_CLF_pos}")
+
+    agent_traj_arr = jnp.array(agent_traj)
+
+    _, _, anim = animate_competing_agents(agent_traj_arr[:, 0, :], agent_traj_arr[:, 1, :], goal1, goal2, goal_switches_list, safe_radius)
 
     exp_data = ExperimentData(
-        x_traj=np.array(x_traj),
+        x_traj=agent_traj_arr[:, 0, :],
         goal1=goal1,
         goal2=goal2,
         goal_switches=goal_switches_list,
-        obstacle=agent2_traj[0],
+        obstacle=agent_traj_arr[0, 1, :],
         safe_radius=safe_radius,
         end_iter=end_iter,
         dt=dt,
@@ -425,9 +213,9 @@ def sim(sim_params, case):
 def main(case, save=False):
     sim_params = fixed_sim_params()
     exp_data, logs, anim = sim(sim_params, case)
+    sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
     generate_plots(exp_data, save)
-    sim_info(sim_params, logs, save) 
 
 if __name__ == "__main__":
         main(case = "cos_sim", save=False)

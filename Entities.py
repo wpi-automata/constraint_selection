@@ -15,7 +15,7 @@ class Entity:
     def x_dot(self, u):
         return self.dynamics.x_dot(self.pos, u)
     
-    def eval_func(self, func, *args):
+    def eval_func(self, pos, func):
         """
         Evaluate value, gradient and Lie derivatives for a given
         function (scalar) "func" with respect to the system dynamics.
@@ -28,21 +28,123 @@ class Entity:
             grad: Gradient of function wrt entity system dynamics
             L_f, L_g: Lie derivatives
         """
-        x = self.pos
+        x = pos
 
-        val = func(x, *args)
-        grad = jax.grad(func)(x, *args)
+        val = func(x)
+        grad = jax.grad(func)(x)
 
         L_f = jnp.dot(grad, self.dynamics.f(x))
-        L_g = jnp.dot(grad, self.dynamics.g(x)  )
+        L_g = jnp.dot(grad, self.dynamics.g(x))
 
         return val, grad, L_f, L_g
 
 class Agent(Entity):
-    def grads(func):
-        func
-
-    pass
+    id: int
+    clf_list: list[int] # List of CLFs assigned to this agent
+    clf_completion_list: list[bool] # Flags to indicate whether CLF has been completed or not
+    current_clf: int
+    V: float
+    L_f_V: jnp.ndarray
+    L_g_V: jnp.ndarray
+    cos_sim: float
+    goal_switches: list[int]
+    cbf_list: list[float]
+    logs: list[str]
     
+    def __init__(self, id, init_pos, dynamics, U_MAX, clf_list):
+        
+        super().__init__(init_pos, dynamics, U_MAX)
+        
+        self.id = id
+        self.current_clf = None
+        self.V = None
+        self.L_f_V = None
+        self.L_g_V = None   
+        self.cos_sim = None
+        self.clf_list = clf_list
+        self.clf_completion_list = [False] * len(clf_list)
+        self.cbf_list = []
+        self.logs = []
+        self.goal_switches = {}
+        self.lowest_CLF_value = jnp.inf
+        self.lowest_CLF = None
+        self.lowest_CLF_pos = None
+
+    def __repr__(self):
+
+        return "\n".join([
+            f"Agent {self.id}",
+            f"Current CLF: {self.current_clf}",
+            f"V: {self.V}",
+            f"L_f_V: {self.L_f_V}",
+            f"L_g_V: {self.L_g_V}",
+            f"cos_sim: {self.cos_sim}",
+            f"clf_list: {self.clf_list}",
+            f"clf_completion_list: {self.clf_completion_list}"
+        ])
+
+    def update_current_clf(self, conflict_data, clf_completion_threshold, similarity_threshold, k):
+        ### 1. Update clf_completion_list
+        for item in conflict_data:
+            if self.clf_completion_list[item["clf_id"]] == False and float(item["V"]) <= clf_completion_threshold:
+                self.clf_completion_list[item["clf_id"]] = True
+                self.logs.append(f"[Completion] Agent {self.id} reached goal {item['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+  
+        ### 2. Filter "complete" candidates 
+        candidate_CLFs = [
+            item for item in conflict_data
+            if not self.clf_completion_list[item["clf_id"]]
+        ]
+
+        if not candidate_CLFs:
+            return # All goals completed, nothing to change
+        
+        ### 3. Select lowest-conflict CLF
+        sorted_candidate_CLFs = [c for c in candidate_CLFs if float(c["D"]) <= 1 - similarity_threshold]
+
+        ### 4. Set values based on selected candidate: 
+        if not len(sorted_candidate_CLFs) == 0: # No candidate CLF found, probably only 1 goal left
+            best = min(sorted_candidate_CLFs, key=lambda c: float(c["D"]))
+
+            # Switch if current option is not the best
+            if self.current_clf != best["clf_id"]:
+                self.current_clf = best["clf_id"]
+                self.V = best["V"]
+                self.L_f_V = best["L_f_V"]
+                self.L_g_V = best["L_g_V"]
+                self.cos_sim = float(best["D"])
+                self.logs.append(f"[Switch] Agent {self.id} switched to goal {item['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                self.goal_switches[k] = self.current_clf
+                if self.V < self.lowest_CLF_value:
+                    self.lowest_CLF_value = self.V 
+                    self.lowest_CLF = self.current_clf
+                    self.lowest_CLF_pos = self.pos
+
+    def get_cbf_list_arrays(self):
+
+        n = len(self.cbf_list)
+
+        h_stack = None
+        L_f_h_stack = None
+        L_g_h_stack = None
+        
+        if n == 0:
+            return h_stack, L_f_h_stack, L_g_h_stack
+        
+        L_f_h_shape = self.cbf_list[0]['L_f_h'].shape
+        L_g_h_shape = self.cbf_list[0]['L_g_h'].shape
+
+        h_stack = jnp.empty((n,))
+        L_f_h_stack = jnp.empty((n,) + L_f_h_shape)
+        L_g_h_stack = jnp.empty((n,) + L_g_h_shape)
+        
+        for i, cbf_data in enumerate(self.cbf_list):
+            h_stack = h_stack.at[i].set(cbf_data['h'])
+            L_f_h_stack = L_f_h_stack.at[i].set(cbf_data['L_f_h'])
+            L_g_h_stack = L_g_h_stack.at[i].set(cbf_data['L_g_h'])
+        
+        return h_stack, L_f_h_stack, L_g_h_stack
+
 class Obstacle(Entity):
     pass
+    
