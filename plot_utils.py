@@ -35,42 +35,15 @@ class ExperimentData:
     g_list: Optional[List] = None
     D_list: Optional[List] = None
 
-def generate_plots(exp, save=False, output_dir=None):
 
-    x_traj         = exp.x_traj
-    goal1          = exp.goal1
-    goal2          = exp.goal2
-    goal_switches  = exp.goal_switches
-    obstacle       = exp.obstacle
-    safe_radius    = exp.safe_radius
-    end_iter       = exp.end_iter
-    dt             = exp.dt
-    L_f_V_list     = exp.L_f_V_list
-    L_g_V_list     = exp.L_g_V_list
-    L_f_h_list     = exp.L_f_h_list
-    L_g_h_list     = exp.L_g_h_list
-    v_x_list       = exp.v_x_list
-    v_y_list       = exp.v_y_list
-    data           = exp.data
-    u_opt_list     = exp.u_opt_list
-    grad_h_list    = exp.grad_h_list
-    grad_V_list    = exp.grad_V_list
-    g_list         = exp.g_list
-    D_list         = exp.D_list
+def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
 
-    # Convert to numpy arrays
-    x_traj = np.array(x_traj)
-
-    # --- FIRST FIGURE: Trajectory and controls ---
-
-    fig, axs = plt.subplots(2, 1, figsize=(18, 18))
-    ax1, ax2 = axs.flatten()
-
+    fig = plt.figure(figsize=(10, 10))
+    ax = plt.gca()   # single axes
+    
     goal_colors = {1: "blue", 2: "green"}
 
-    # --- Subplot 1: trajectory ---
     # Plot goals
-    goals = [goal1, goal2]
     plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
     colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]  # default color cycle
 
@@ -80,12 +53,12 @@ def generate_plots(exp, save=False, output_dir=None):
 
         # Circle + number
         circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
-        ax1.add_patch(circle)
-        ax1.text(gx, gy, str(i), color="black", fontsize=10,
+        ax.add_patch(circle)
+        ax.text(gx, gy, str(i), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")
 
-    x = x_traj[:, 0]
-    y = x_traj[:, 1]
+    x = traj_array[:, 0]
+    y = traj_array[:, 1]
 
     # Plot quiver trajectory colored by goal pursued
     for i, (goal_id, start_idx) in enumerate (goal_switches):
@@ -117,7 +90,7 @@ def generate_plots(exp, save=False, output_dir=None):
         x_quiver = x_sampled[:-1]
         y_quiver = y_sampled[:-1]
 
-        ax1.quiver(
+        ax.quiver(
                 x_quiver, y_quiver,
                 x_diff, y_diff,
                 angles='xy', scale_units='xy',
@@ -126,68 +99,64 @@ def generate_plots(exp, save=False, output_dir=None):
                 label=f"Trajectory (Goal {goal_id})")
 
     # Plot safety information
-    ax1.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
+    ax.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
     circle = plt.Circle(obstacle, safe_radius, color="r", fill=False, linestyle="--")
-    ax1.add_patch(circle)
+    ax.add_patch(circle)
 
     # --- Clean legend to remove duplicates ---
-    handles, labels = ax1.get_legend_handles_labels()
+    handles, labels = ax.get_legend_handles_labels()
     unique = dict(zip(labels, handles))
 
     # Move legend outside right edge
-    ax1.legend(
+    ax.legend(
         unique.values(), unique.keys(),
         loc="lower right"
     )
 
-    ax1.set_xlabel("x")
-    ax1.set_ylabel("y")
-    ax1.set_title("System Trajectory")
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    ax.set_title("System Trajectory")
+    ax.grid()
+
+    return fig
+
+def plot_controls(trimmed_time, data, goal_colors, u_opt_list):
+
+    fig, axs = plt.subplots(2, 1, figsize=(10, 10))
+    ax1, ax2 = axs.flatten()
+
+    # --- Subplot 1: values over time ---
+    ax1.plot(trimmed_time, data["V1"], label="V1", color=goal_colors[1])
+    ax1.plot(trimmed_time, data["V2"], label="V2", color=goal_colors[2])
+    ax1.plot(trimmed_time, data["CBF"], label="CBF", color="red")
+
+    ax1.set_xlabel("Time step")
+    ax1.set_ylabel("Value")
+    ax1.set_title("V1, V2, and CBF vs Time")
+    ax1.legend(loc="best")
     ax1.grid()
 
-    # --- Subplot 2: values over time ---
-    time = np.arange(end_iter+1) * dt
-    trimmed_time = time[:len(data["V2"])]
+    # --- Subplot 2: u_opt ---
+    u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
 
-    ax2.plot(trimmed_time, data["V1"], label="V1", color=goal_colors[1])
-    ax2.plot(trimmed_time, data["V2"], label="V2", color=goal_colors[2])
-    ax2.plot(trimmed_time, data["CBF"], label="CBF", color="red")
-
-    ax2.set_xlabel("Time step")
-    ax2.set_ylabel("Value")
-    ax2.set_title("V1, V2, and CBF vs Time")
+    ax2.plot(trimmed_time, u_opt_array[:, 0], label="x_dot")
+    ax2.plot(trimmed_time, u_opt_array[:, 1], label="y_dot")
+    ax2.set_xlabel("Time (s)")
+    ax2.set_ylabel("Control input")
+    ax2.set_title("Optimal control inputs over time")
     ax2.legend(loc="best")
-    ax2.grid()
-
-    # # --- Subplot 3: v_x, v_y, and 2-norm ---
-    # v_x = np.array(v_x_list)
-    # v_y = np.array(v_y_list)
-    # v_norm = np.sqrt(v_x**2 + v_y**2)
-
-    # ax3.plot(time, v_x, label="v_x")
-    # ax3.plot(time, v_y, label="v_y")
-    # ax3.plot(time, v_norm, label="‖v‖₂", linestyle="--", linewidth=2)
-
-    # ax3.set_xlabel("Time step")
-    # ax3.set_ylabel("Velocity")
-    # ax3.set_title("Velocity Components and 2-Norm")
-    # ax3.legend(loc="best")
-    # ax3.grid()
-
-    # # --- Subplot 4: u_opt ---
-    # u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
-
-    # ax4.plot(time, u_opt_array[:, 0], label="x_dot")
-    # ax4.plot(time, u_opt_array[:, 1], label="y_dot")
-    # ax4.set_xlabel("Time (s)")
-    # ax4.set_ylabel("Control input")
-    # ax4.set_title("Optimal control inputs over time")
-    # ax4.legend(loc="best")
-    # ax4.grid(True)
+    ax2.grid(True)
 
     fig.suptitle("System Trajectory and Control Values")
 
-    # --- SECOND FIGURE: g, grad_V, and D over time ---
+    return fig
+
+def plot_gradients_D(grad_V_list,
+                     grad_h_list,
+                     D_list,
+                     trimmed_time,
+                     goal_switches, goal_colors):
+    
     grad_V_array = np.array(grad_V_list)
     D_array = np.array(D_list)  # scalar list → 1D array
 
@@ -251,6 +220,49 @@ def generate_plots(exp, save=False, output_dir=None):
 
     # Optional: remove global legend since each subplot now has its own
     fig_gv.suptitle("∇h(x), ∇V(x), and θ over Time (Color-Coded by Active CLF)")
+
+    return fig_gv
+
+def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', 'gradients_D']):
+
+    traj_array     = exp.x_traj
+    goal1          = exp.goal1
+    goal2          = exp.goal2
+    goal_switches  = exp.goal_switches
+    obstacle       = exp.obstacle
+    safe_radius    = exp.safe_radius
+    end_iter       = exp.end_iter
+    dt             = exp.dt
+    L_f_V_list     = exp.L_f_V_list
+    L_g_V_list     = exp.L_g_V_list
+    L_f_h_list     = exp.L_f_h_list
+    L_g_h_list     = exp.L_g_h_list
+    v_x_list       = exp.v_x_list
+    v_y_list       = exp.v_y_list
+    data           = exp.data
+    u_opt_list     = exp.u_opt_list
+    grad_h_list    = exp.grad_h_list
+    grad_V_list    = exp.grad_V_list
+    g_list         = exp.g_list
+    D_list         = exp.D_list
+
+    traj_array = np.array(traj_array)
+    goals = [goal1, goal2]
+    goal_colors = {1: "blue", 2: "green"}
+
+    fig1 = None
+    fig2 = None
+    fig3 = None
+
+    time = np.arange(end_iter+1) * dt
+    trimmed_time = time[:len(data["V2"])]
+
+    if 'traj' in plot:
+        fig1 = plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius)
+    if 'controls' in plot:
+        fig2 = plot_controls(trimmed_time, data, goal_colors, u_opt_list)
+    if 'gradients_D' in plot:
+        fig3 = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches, goal_colors)
     
     if save:
 
@@ -258,9 +270,11 @@ def generate_plots(exp, save=False, output_dir=None):
             output_dir = os.path.join(os.getcwd(), "Results")
             os.makedirs(output_dir, exist_ok=True)
 
-        fig.savefig(os.path.join(output_dir, "trajectory_metrics.png"), dpi=300)
-        fig_gv.savefig(os.path.join(output_dir, "gradients_D.png"), dpi=300)
-        plt.close(fig); plt.close(fig_gv)
+
+        for fig, plot_name in [(fig1, "traj"), (fig2, 'controls'), (fig3, 'gradients_D')]:
+            if fig is not None:
+                fig.savefig(os.path.join(output_dir, f"{plot_name}.png"), dpi=300)
+                plt.close(fig)
 
         print(f"\n Saved figures to {output_dir}")
     else:
@@ -287,7 +301,7 @@ def sim_info(sim_params, sim_logs, save=False, output_dir=None):
         print("\n=== Simulation Log ===")
         print("\n".join(sim_logs))
 
-def animate(anim, save_name, save=False):
+def animate(anim, save_name, save=False, output_dir = None):
     if save:
         def anim_save_progress(desc="Saving animation"):
             pbar = {"obj": None}  # mutable holder
@@ -300,18 +314,25 @@ def animate(anim, save_name, save=False):
                     pbar["obj"].close()
 
             return progress
+        
+        if output_dir is None:
+            output_dir = os.path.join(os.getcwd(), "Results")
+            os.makedirs(output_dir, exist_ok=True)
 
         anim.save(
-            f"{save_name}.gif",
+            f"{output_dir}/{save_name}.gif",
             dpi=150,
             writer="pillow",
             progress_callback=anim_save_progress(),
         )
+
+        print(f"Saved animation to: {output_dir}")
+
     else:
         plt.show()
 
 def animate_patrol(
-    x_traj,
+    traj_array,
     obs_traj,
     goal1,
     goal2,
@@ -325,7 +346,7 @@ def animate_patrol(
     if goal_colors is None:
         goal_colors = {1: "blue", 2: "green"}
 
-    X = np.squeeze(np.asarray(x_traj).reshape(len(x_traj), -1))[:, :2]
+    X = np.squeeze(np.asarray(traj_array).reshape(len(traj_array), -1))[:, :2]
     O = np.squeeze(np.asarray(obs_traj).reshape(len(obs_traj), -1))[:, :2]
 
     T = min(len(X), len(O))
@@ -359,8 +380,8 @@ def animate_patrol(
                 ha="center", va="center", weight="bold")
 
     # Animated artists
-    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"), label="x_traj (Goal 1)")
-    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="x_traj (Goal 2)")
+    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"), label="traj (Goal 1)")
+    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="traj (Goal 2)")
     x_dot, = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="x (current)")
 
     obs_circle = plt.Circle((O[0, 0], O[0, 1]), safe_radius, color="r", fill=False, linestyle="--")
@@ -426,7 +447,7 @@ def animate_patrol(
                 state["t"] = min(state["t"] + 1, T - 1)
         return draw_frame(state["t"])
 
-    anim = FuncAnimation(fig, update, init_func=init, save_count = len(x_traj), interval=interval_ms)
+    anim = FuncAnimation(fig, update, init_func=init, save_count = len(traj_array), interval=interval_ms)
 
     # --- Buttons ---
     ax_play = fig.add_axes([0.35, 0.05, 0.12, 0.07])  # [left, bottom, width, height]

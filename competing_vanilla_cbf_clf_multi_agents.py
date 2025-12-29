@@ -68,19 +68,19 @@ def sim(sim_params, case):
     solver = OSQP()
 
     agent_traj = []
-    u_traj = []
+    u_list = []
 
     # TODO: ADD TIMING CONDITION BACK IN SWITCHING
     # TODO: CREATE SEPARATE PLOTS FOR EACH AGENT
+    # TODO: FIX COS_SIM TRACKING ISSUE
 
     # TODO: TEST WITH THREE AGENTS
     # TODO: ADD BATCH RANDOMIZATION BACK
     # TODO: ADD MILP-BASED GOAL ASSIGNMENT FOR AGENTS
     
-    # -------------------------------------------------- Initial agent setup --------------------------------------------------
+    # -------------------------------------------------- Initialize agents --------------------------------------------------
 
     for agent in agent_list:
-            # Update current clf
             conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
             agent.cbf_list = cbf_list
             agent.clf_data_list = clf_data_list
@@ -138,7 +138,6 @@ def sim(sim_params, case):
         # ----------- Update Agent 0 -----------
 
         current_agent_pos = []
-        current_u = []
 
         for agent in agent_list:
             if all(agent.clf_completion_list): # All goals completed
@@ -161,16 +160,15 @@ def sim(sim_params, case):
             
             # Store traj and u for this agent
             current_agent_pos.append(agent.pos)
-            current_u.append(current_u)
 
             if agent.id == 0:
                 D_list.append([agent.cos_sim, agent.cos_sim])
                 grad_V_list.append(agent.grad_V)
                 grad_h_list.append(cbf_list[0]["grad_h"])
+                u_list.append(u_opt)
 
         # Store for plotting
         agent_traj.append(current_agent_pos)
-        u_traj.append(current_u)
 
         data["V1"].append(fixed_goal_clf1(agent_list[0].pos))
         data["V2"].append(fixed_goal_clf2(agent_list[0].pos))
@@ -212,7 +210,8 @@ def sim(sim_params, case):
         data=data,
         D_list=D_list,
         grad_h_list = grad_h_list,
-        grad_V_list = grad_V_list
+        grad_V_list = grad_V_list,
+        u_opt_list = u_list
     )
 
     return exp_data, logs, anim
@@ -222,7 +221,7 @@ def main(case, save=False):
     exp_data, logs, anim = sim(sim_params, case)
     sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
-    generate_plots(exp_data, save)
+    generate_plots(exp_data, save, plot=['traj', 'controls', 'gradients_D'])
 
 if __name__ == "__main__":
         main(case = "cos_sim", save=False)
