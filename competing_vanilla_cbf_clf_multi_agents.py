@@ -30,7 +30,7 @@ def sim(sim_params, case):
         clf_gain, cbf_gain, U_MAX, m, var_dim,
         dynamics,
         min_dwell_time_threshold, last_switch_time,
-        cbf_threshold, clf_completion_threshold,
+        cbf_threshold, goal_completion_threshold,
         similarity_angle_threshold,
         x_true, u_opt, goal1, goal2, agent2_pos
     ) = (
@@ -40,13 +40,11 @@ def sim(sim_params, case):
         sim_params["U_MAX"], sim_params["m"], sim_params["var_dim"],
         sim_params["dynamics"],
         sim_params["min_dwell_time_threshold"], sim_params["last_switch_time"],
-        sim_params["cbf_threshold"], sim_params["clf_completion_threshold"],
+        sim_params["cbf_threshold"], sim_params["goal_completion_threshold"],
         sim_params["similarity_angle_threshold"],
         sim_params["x_true"], sim_params["u_opt"],
         sim_params["goal1"], sim_params["goal2"], sim_params["obstacle"],
     )
-
-    CLFs = [1, 2]
 
     # Define list of CLFs
     fixed_goal_clf1 = partial(clf, goal=goal1)
@@ -71,20 +69,23 @@ def sim(sim_params, case):
 
     agent_traj = []
     u_traj = []
+
+    # TODO: ADD TIMING CONDITION BACK IN SWITCHING
+    # TODO: CREATE SEPARATE PLOTS FOR EACH AGENT
+
+    # TODO: TEST WITH THREE AGENTS
+    # TODO: ADD BATCH RANDOMIZATION BACK
+    # TODO: ADD MILP-BASED GOAL ASSIGNMENT FOR AGENTS
     
     # -------------------------------------------------- Initial agent setup --------------------------------------------------
-    # Init agent 1    
-    conflict_data, clf_data_list, cbf_list = get_conflict_data(agent_list[0], agent_list, safe_radius, gauss_scale_factor)
-    agent_list[0].cbf_list = cbf_list
-    agent_list[0].clf_data_list = clf_data_list
-    agent_list[0].update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, 0)
 
-    # Init agent 2
-    conflict_data, clf_data_list, cbf_list = get_conflict_data(agent_list[1], agent_list, safe_radius, gauss_scale_factor)
-    agent_list[1].cbf_list = cbf_list
-    agent_list[1].clf_data_list = clf_data_list
-    agent_list[1].update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, 0)
-    
+    for agent in agent_list:
+            # Update current clf
+            conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
+            agent.cbf_list = cbf_list
+            agent.clf_data_list = clf_data_list
+            agent.update_current_clf(conflict_data, goal_completion_threshold, similarity_angle_threshold, 0)
+
     # -------------------------------------------------- QP Function -----------------------------------------------------------
 
     def solve_qp(V, L_f_V, L_g_V, h_stack, L_f_h_stack, L_g_h_stack, u_max):
@@ -109,7 +110,6 @@ def sim(sim_params, case):
     
         u = jnp.hstack([
             (-L_f_V - clf_gain * V).squeeze(),
-            # (L_f_h.squeeze() + cbf_gain * h).squeeze(), # CBF constraint
             (L_f_h_stack + cbf_gain * h_stack).squeeze(), # CBF constraint
             u_max, 
             jnp.inf # no upper limit on slack
@@ -141,18 +141,20 @@ def sim(sim_params, case):
         current_u = []
 
         for agent in agent_list:
+            if all(agent.clf_completion_list): # All goals completed
+                 u_opt = jnp.zeros(agent.U_MAX.shape)
+            else:
+                # Update current clf
+                conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
+                agent.cbf_list = cbf_list
+                agent.clf_data_list = clf_data_list
+                agent.update_current_clf(conflict_data, goal_completion_threshold, similarity_angle_threshold, k)
 
-            # Update current clf
-            conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
-            agent.cbf_list = cbf_list
-            agent.clf_data_list = clf_data_list
-            agent.update_current_clf(conflict_data, clf_completion_threshold, similarity_angle_threshold, k)
-
-            # Calculate control input
-            h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_list_arrays()
-            sol = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
-            u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
-            u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
+                # Calculate control input
+                h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_list_arrays()
+                sol = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
+                u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
+                u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
 
             # Update agent position
             agent.pos = agent.pos + agent.x_dot(u_opt)*dt

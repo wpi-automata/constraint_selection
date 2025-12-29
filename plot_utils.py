@@ -147,9 +147,11 @@ def generate_plots(exp, save=False, output_dir=None):
 
     # --- Subplot 2: values over time ---
     time = np.arange(end_iter+1) * dt
-    ax2.plot(time, data["V1"], label="V1", color=goal_colors[1])
-    ax2.plot(time, data["V2"], label="V2", color=goal_colors[2])
-    ax2.plot(time, data["CBF"], label="CBF", color="red")
+    trimmed_time = time[:len(data["V2"])]
+
+    ax2.plot(trimmed_time, data["V1"], label="V1", color=goal_colors[1])
+    ax2.plot(trimmed_time, data["V2"], label="V2", color=goal_colors[2])
+    ax2.plot(trimmed_time, data["CBF"], label="CBF", color="red")
 
     ax2.set_xlabel("Time step")
     ax2.set_ylabel("Value")
@@ -198,8 +200,8 @@ def generate_plots(exp, save=False, output_dir=None):
     # # --- Plot ∇h(x) components ---
     for i, (goal_id, start_idx) in enumerate(goal_switches):
         color = goal_colors.get(goal_id, "gray")
-        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
-        t_seg = time[start_idx:end_idx + 1]
+        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(trimmed_time) - 1
+        t_seg = trimmed_time[start_idx:end_idx + 1]
         gradh_seg = grad_h_array[start_idx:end_idx + 1]
         ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x" if i == 0 else "")
         if gradh_seg.shape[1] > 1:
@@ -214,8 +216,8 @@ def generate_plots(exp, save=False, output_dir=None):
     # --- Plot ∇V(x) components ---
     for i, (goal_id, start_idx) in enumerate(goal_switches):
         color = goal_colors.get(goal_id, "gray")
-        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(time) - 1
-        t_seg = time[start_idx:end_idx + 1]
+        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(trimmed_time) - 1
+        t_seg = trimmed_time[start_idx:end_idx + 1]
         grad_seg = grad_V_array[start_idx:end_idx + 1]
         
         # Only add label once per CLF
@@ -239,7 +241,7 @@ def generate_plots(exp, save=False, output_dir=None):
 
     for j in range(n_clfs):
         color = clf_colors[j % len(clf_colors)]
-        ax_D.plot(time, D_array[:, j], color=color, linewidth=1.8, label=f"D({j+1})")
+        ax_D.plot(trimmed_time, D_array[:, j], color=color, linewidth=1.8, label=f"D({j+1})")
 
     ax_D.set_title("Similarity angle per CLF over time")
     ax_D.set_xlabel("Time (s)")

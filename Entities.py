@@ -85,13 +85,15 @@ class Agent(Entity):
             f"clf_completion_list: {self.clf_completion_list}"
         ])
 
-    def update_current_clf(self, conflict_data, clf_completion_threshold, similarity_threshold, k):
+    def update_current_clf(self, conflict_data, goal_completion_threshold, similarity_threshold, k):
         ### 1. Update clf_completion_list
         for item in conflict_data:
-            if self.clf_completion_list[item["clf_id"]] == False and float(item["V"]) <= clf_completion_threshold:
-                self.clf_completion_list[item["clf_id"]] = True
-                self.logs.append(f"[Completion] Agent {self.id} reached goal {item['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
-  
+            if self.clf_completion_list[item["clf_id"]] == False:
+                goal = jnp.array(self.clf_list[item["clf_id"]].keywords["goal"])
+                if self.euclidean_distance(goal) <= goal_completion_threshold:
+                    self.clf_completion_list[item["clf_id"]] = True
+                    self.logs.append(f"[Completion] Agent {self.id} reached goal {item['clf_id'] + 1} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+    
         ### 2. Filter "complete" candidates 
         candidate_CLFs = [
             item for item in conflict_data
@@ -113,8 +115,8 @@ class Agent(Entity):
         # Switch if current option is not the best
         if best is not None and self.current_clf != best["clf_id"]:
             self.current_clf = best["clf_id"]
-            self.logs.append(f"[Switch] Agent {self.id} switched to goal {best['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
-            self.goal_switches[k] = self.current_clf
+            self.logs.append(f"[Switch] Agent {self.id} switched to goal {best['clf_id'] + 1} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+            self.goal_switches[k] = self.current_clf + 1
 
             self.V = best["V"]
             self.L_f_V = best["L_f_V"]
@@ -132,8 +134,10 @@ class Agent(Entity):
             self.lowest_CLF_value = self.V 
             self.lowest_CLF = self.current_clf
             self.lowest_CLF_pos = self.pos
-            
 
+    def euclidean_distance(self, goal):
+        return jnp.linalg.norm(self.pos - goal)
+            
     def get_cbf_list_arrays(self):
 
         n = len(self.cbf_list)

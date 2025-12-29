@@ -139,7 +139,7 @@ def fixed_sim_params():
     dt = 0.01
     N = 1000
     clf_slack_penalty = 1.0
-    safe_radius = 0.5
+    safe_radius = 0.25
     clf_gain = 10.0
     cbf_gain = 1.0
     U_MAX = 10.0*jnp.array([1.0, 1.0])
@@ -152,7 +152,8 @@ def fixed_sim_params():
     min_dwell_time_threshold = 8.0
     last_switch_time = -min_dwell_time_threshold
     cbf_threshold = 0.5 # 0.00025
-    clf_completion_threshold = 0.01
+    clf_completion_threshold = 0.01 # When using CLF-value based goal completion
+    goal_completion_threshold = 0.25 # When using euclidean-based goal completion
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
@@ -178,6 +179,7 @@ def fixed_sim_params():
         "last_switch_time": last_switch_time,
         "cbf_threshold": cbf_threshold,
         "clf_completion_threshold": clf_completion_threshold,
+        "goal_completion_threshold": goal_completion_threshold,
         "similarity_angle_threshold": similarity_angle_threshold,
         "x_true": x_true,
         "u_opt": u_opt,
