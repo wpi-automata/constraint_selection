@@ -149,7 +149,7 @@ def fixed_sim_params():
     dynamics = SimpleDynamics()
 
     # --- Thresholds ---
-    min_dwell_time_threshold = 8.0
+    min_dwell_time_threshold = 0.8*dt
     last_switch_time = -min_dwell_time_threshold
     cbf_threshold = 0.5 # 0.00025
     clf_completion_threshold = 0.01 # When using CLF-value based goal completion

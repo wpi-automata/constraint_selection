@@ -52,8 +52,8 @@ def sim(sim_params, case):
 
     clf_list = [fixed_goal_clf1, fixed_goal_clf2]
 
-    agent_list = [Agent(0, x_true, dynamics, U_MAX, clf_list),
-                  Agent(1, agent2_pos, dynamics, U_MAX, clf_list)]
+    agent_list = [Agent(0, dt, x_true, dynamics, U_MAX, clf_list, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold),
+                  Agent(1, dt, agent2_pos, dynamics, U_MAX, clf_list, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold)]
 
     logs = []
     grad_V_list = []
@@ -70,9 +70,11 @@ def sim(sim_params, case):
     agent_traj = []
     u_list = []
 
-    # TODO: ADD TIMING CONDITION BACK IN SWITCHING
-    # TODO: CREATE SEPARATE PLOTS FOR EACH AGENT
+    # TODO: ADD GOAL-BASED TRAJECTORY SWITCHING FOR ANIMATION
+    # TODO: CREATE SEPARATE CONTROL, GRADIENT PLOTS FOR EACH AGENT
     # TODO: FIX COS_SIM TRACKING ISSUE
+    # TODO: ADD "NO_SWITCH" CONDITION
+    # TODO: ADD BARRIER SWITCHING?
 
     # TODO: TEST WITH THREE AGENTS
     # TODO: ADD BATCH RANDOMIZATION BACK
@@ -84,7 +86,7 @@ def sim(sim_params, case):
             conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
             agent.cbf_list = cbf_list
             agent.clf_data_list = clf_data_list
-            agent.update_current_clf(conflict_data, goal_completion_threshold, similarity_angle_threshold, 0)
+            agent.update_current_clf(conflict_data, 0)
 
     # -------------------------------------------------- QP Function -----------------------------------------------------------
 
@@ -147,7 +149,7 @@ def sim(sim_params, case):
                 conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
                 agent.cbf_list = cbf_list
                 agent.clf_data_list = clf_data_list
-                agent.update_current_clf(conflict_data, goal_completion_threshold, similarity_angle_threshold, k)
+                agent.update_current_clf(conflict_data, k)
 
                 # Calculate control input
                 h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_list_arrays()
@@ -221,7 +223,7 @@ def main(case, save=False):
     exp_data, logs, anim = sim(sim_params, case)
     sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
-    generate_plots(exp_data, save, plot=['traj', 'controls', 'gradients_D'])
+    generate_plots(exp_data, save, plot=['controls', 'gradients_D'])
 
 if __name__ == "__main__":
         main(case = "cos_sim", save=False)
