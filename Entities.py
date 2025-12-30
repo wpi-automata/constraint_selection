@@ -47,7 +47,7 @@ class Agent(Entity):
     L_f_V: jnp.ndarray
     L_g_V: jnp.ndarray
     cos_sim: float
-    goal_switches: list[int]
+    goal_switches: dict[int, int]
     cbf_list: list[float]
     logs: list[str]
     
@@ -57,27 +57,48 @@ class Agent(Entity):
         super().__init__(init_pos, dynamics, U_MAX)
         
         self.id = id
-        self.current_clf = None
-        self.V = None
-        self.L_f_V = None
-        self.L_g_V = None   
-        self.cos_sim = None
-        self.clf_list = clf_list
-        self.clf_completion_list = [False] * len(clf_list)
-        self.cbf_list = []
-        self.clf_data_list = []
-        self.logs = []
-        self.goal_switches = {}
-        self.lowest_CLF_value = jnp.inf
-        self.lowest_CLF = None
-        self.lowest_CLF_pos = None
-        self.grad_V = None
-        self.min_dwell_time_threshold = min_dwell_time_threshold
-        self.similarity_angle_threshold = similarity_angle_threshold
-        self.goal_completion_threshold = goal_completion_threshold
-        self.last_switch_time = -min_dwell_time_threshold # To be able to initialize and switch at T = 0
         self.dt = dt
         self.initialized = False
+
+        self.current_clf = None                                         # ID of current CLF (which goal it corresponds to)
+        self.V = None                                                   
+        self.L_f_V = None
+        self.L_g_V = None   
+        self.grad_V = None                                              # current CLF grad Value
+        self.cos_sim = None
+
+        self.clf_list = clf_list                                        # list[functools.partial] of clf functions
+        self.clf_completion_list = [False] * len(clf_list)              # list[float] of flags to track which goal was completed
+
+        self.cbf_list = []                                              # list[dict[str, jnp.ndarray | int]]
+                                                                        #   dict keys:
+                                                                        #       id: int
+                                                                        #       h: jnp.ndarray (scalar)
+                                                                        #       L_f_h: jnp.ndarray
+                                                                        #       L_g_h: jnp.ndarray
+                                                                        #       grad_h: jnp.ndarray 
+
+        self.clf_data_list = []                                         # list[dict[str, jnp.ndarray | int]]
+                                                                        #   dict keys:
+                                                                        #       'id': int,
+                                                                        #       'V': jnp.ndarray,        # scalar
+                                                                        #       'L_f_V': jnp.ndarray,    # scalar
+                                                                        #       'L_g_V': jnp.ndarray,    # vector
+                                                                        #       'grad_V': jnp.ndarray    # vector
+        self.logs = []                                                  # list[str] of information about initialization, goal switching and goal completion
+
+        self.goal_switches = {}                                         # dict[simulation_iteration (int), clf_id (int)]                         
+        self.lowest_CLF_value = jnp.inf                                 # [debug] lowest recorded CLF value
+        self.lowest_CLF_id = None                                       # [debug] lowest recorded CLF id
+        self.lowest_CLF_pos = None                                      # [debug] lowest recorded CLF position
+        
+        self.min_dwell_time_threshold = min_dwell_time_threshold        # float
+        self.similarity_angle_threshold = similarity_angle_threshold    # float 
+        self.goal_completion_threshold = goal_completion_threshold      # float
+        self.last_switch_time = -min_dwell_time_threshold               # To be able to initialize and switch at T = 0
+
+        self.completion_iter = jnp.inf
+        
 
     def __repr__(self):
 
@@ -99,7 +120,7 @@ class Agent(Entity):
                 goal = jnp.array(self.clf_list[item["clf_id"]].keywords["goal"])
                 if self.euclidean_distance(goal) <= self.goal_completion_threshold:
                     self.clf_completion_list[item["clf_id"]] = True
-                    self.logs.append(f"[Completion] Agent {self.id} reached goal {item['clf_id'] + 1} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                    self.logs.append(f"[Goal Completion] Agent {self.id} reached goal {item['clf_id'] + 1} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
     
         ### 2. Filter "complete" candidates 
         candidate_CLFs = [
@@ -108,6 +129,9 @@ class Agent(Entity):
         ]
 
         if not candidate_CLFs:
+            if self.completion_iter == jnp.inf:
+                self.completion_iter = k
+                self.logs.append(f"[Completion] Agent {self.id} completed all goals at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
             return # All goals completed, nothing to change
         
         ### 3. Select lowest-conflict CLF
@@ -145,7 +169,7 @@ class Agent(Entity):
 
         if self.V < self.lowest_CLF_value:
             self.lowest_CLF_value = self.V 
-            self.lowest_CLF = self.current_clf
+            self.lowest_CLF_id = self.current_clf
             self.lowest_CLF_pos = self.pos
 
     def euclidean_distance(self, goal):

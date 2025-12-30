@@ -193,8 +193,8 @@ def sim(sim_params, case):
     for agent in agent_list:
         logs = logs + agent.logs
 
-    print(f"Agent 0 lowest clf {agent_list[0].lowest_CLF} at : {agent_list[0].lowest_CLF_value} and x = {agent_list[0].lowest_CLF_pos}")
-    print(f"Agent 1 lowest clf {agent_list[1].lowest_CLF} at : {agent_list[1].lowest_CLF_value} and x = {agent_list[1].lowest_CLF_pos}")
+    print(f"Agent 0 lowest clf {agent_list[0].lowest_CLF_id} at : {agent_list[0].lowest_CLF_value} and x = {agent_list[0].lowest_CLF_pos}")
+    print(f"Agent 1 lowest clf {agent_list[1].lowest_CLF_id} at : {agent_list[1].lowest_CLF_value} and x = {agent_list[1].lowest_CLF_pos}")
 
     agent_traj_arr = jnp.array(agent_traj)
 
