@@ -10,7 +10,7 @@ from jaxopt import BoxOSQP as OSQP
 from sim_setup import *
 from deadlock_proximity import signed_prox_func
 
-from plot_utils import ExperimentData, generate_plots, animate_competing_agents, sim_info, animate
+from plot_utils import ExperimentData, generate_multi_agent_plots, animate_multi_agents, sim_info, animate
 import matplotlib.pyplot as plt
 
 from controls import vanilla_cbf_circle as cbf
@@ -56,19 +56,23 @@ def sim(sim_params, case):
                   Agent(1, dt, agent2_pos, dynamics, U_MAX, clf_list, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold)]
 
     logs = []
-    grad_V_list = []
-    grad_h_list = []
-    D_list = []
-    data = {}
-    data["V1"] = []
-    data["V2"] = []
-    data["CBF"] = []
+    sim_data = {}
+
+    for agent in agent_list:
+        sim_data[agent.id] = {
+            "traj": [],
+            "V1": [],
+            "V2": [],
+            "CBF": [],
+            "grad_V_list": [],
+            "grad_h_list": [],
+            "D_list": [],
+            "u_list": [],
+            "goal_completion_threshold": goal_completion_threshold
+        }
 
     gauss_scale_factor = 10
     solver = OSQP()
-
-    agent_traj = []
-    u_list = []
 
     # TODO: ADD GOAL-BASED TRAJECTORY SWITCHING FOR ANIMATION
     # TODO: CREATE SEPARATE CONTROL, GRADIENT PLOTS FOR EACH AGENT
@@ -130,13 +134,9 @@ def sim(sim_params, case):
     solve_qp_cpu = jit(solve_qp, backend='cpu')
     # solve_qp_cpu = solve_qp
     # -------------------------------------------------- Sim Loop -----------------------------------------------------------
-
-    end_iter = N - 1 # In case the simulation DOESN'T exit early, end_iter will just fall back on the default value: the max number of iterations.
-
+    
     # Simulation loop
     for k in tqdm(range(N), desc="Simulating"):
-        t = k * dt
-
         # ----------- Update Agent 0 -----------
 
         current_agent_pos = []
@@ -163,18 +163,14 @@ def sim(sim_params, case):
             # Store traj and u for this agent
             current_agent_pos.append(agent.pos)
 
-            if agent.id == 0:
-                D_list.append([agent.cos_sim, agent.cos_sim])
-                grad_V_list.append(agent.grad_V)
-                grad_h_list.append(cbf_list[0]["grad_h"])
-                u_list.append(u_opt)
-
-        # Store for plotting
-        agent_traj.append(current_agent_pos)
-
-        data["V1"].append(fixed_goal_clf1(agent_list[0].pos))
-        data["V2"].append(fixed_goal_clf2(agent_list[0].pos))
-        data["CBF"].append(cbf(agent_list[0].pos, agent_list[1].pos, safe_radius))
+            sim_data[agent.id]["traj"].append(agent.pos)
+            sim_data[agent.id]["V1"].append(fixed_goal_clf1(agent_list[0].pos))
+            sim_data[agent.id]["V2"].append(fixed_goal_clf2(agent_list[0].pos))
+            sim_data[agent.id]["CBF"].append(cbf(agent_list[0].pos, agent_list[1].pos, safe_radius))
+            sim_data[agent.id]["grad_V_list"].append(agent.grad_V)
+            sim_data[agent.id]["grad_h_list"].append(cbf_list[0]["grad_h"])
+            sim_data[agent.id]["D_list"].append([agent.cos_sim, agent.cos_sim])
+            sim_data[agent.id]["u_list"].append(u_opt)
 
         experiment_complete = True
 
@@ -184,46 +180,28 @@ def sim(sim_params, case):
         if experiment_complete:
             break
 
-    goal_switches_list = sorted(
-        [(goal_id, k) for k, goal_id in agent_list[0].goal_switches.items()],
-        key=lambda x: x[1]  # sort by k
-    )
-
     # Combine logs for all agents
     for agent in agent_list:
+        if agent.completion_iter == jnp.inf:
+            agent.completion_iter = N - 1
         logs = logs + agent.logs
 
     print(f"Agent 0 lowest clf {agent_list[0].lowest_CLF_id} at : {agent_list[0].lowest_CLF_value} and x = {agent_list[0].lowest_CLF_pos}")
     print(f"Agent 1 lowest clf {agent_list[1].lowest_CLF_id} at : {agent_list[1].lowest_CLF_value} and x = {agent_list[1].lowest_CLF_pos}")
 
-    agent_traj_arr = jnp.array(agent_traj)
+    _, _, anim = animate_multi_agents(agent_list,
+                                          [goal1, goal2],
+                                          safe_radius,
+                                          sim_data)
 
-    _, _, anim = animate_competing_agents(agent_traj_arr[:, 0, :], agent_traj_arr[:, 1, :], goal1, goal2, goal_switches_list, safe_radius)
-
-    exp_data = ExperimentData(
-        x_traj=agent_traj_arr[:, 0, :],
-        goal1=goal1,
-        goal2=goal2,
-        goal_switches=goal_switches_list,
-        obstacle=agent_traj_arr[0, 1, :],
-        safe_radius=safe_radius,
-        end_iter=end_iter,
-        dt=dt,
-        data=data,
-        D_list=D_list,
-        grad_h_list = grad_h_list,
-        grad_V_list = grad_V_list,
-        u_opt_list = u_list
-    )
-
-    return exp_data, logs, anim
+    return agent_list, sim_data, logs, anim
 
 def main(case, save=False):
     sim_params = fixed_sim_params()
-    exp_data, logs, anim = sim(sim_params, case)
+    agent_list, sim_data, logs, anim = sim(sim_params, case)
     sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
-    generate_plots(exp_data, save, plot=['controls', 'gradients_D'])
+    # generate_multi_agent_plots(agent_list, sim_data)
 
 if __name__ == "__main__":
         main(case = "cos_sim", save=False)

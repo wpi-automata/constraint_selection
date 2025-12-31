@@ -8,6 +8,9 @@ from pprint import pprint
 from matplotlib.animation import FuncAnimation
 from matplotlib.widgets import Button
 
+from matplotlib.collections import PathCollection
+from matplotlib.lines import Line2D
+
 from tqdm import tqdm
 
 @dataclass
@@ -120,15 +123,15 @@ def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
 
     return fig
 
-def plot_controls(trimmed_time, data, goal_colors, u_opt_list):
+def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_opt_list):
 
     fig, axs = plt.subplots(2, 1, figsize=(10, 10))
     ax1, ax2 = axs.flatten()
 
     # --- Subplot 1: values over time ---
-    ax1.plot(trimmed_time, data["V1"], label="V1", color=goal_colors[1])
-    ax1.plot(trimmed_time, data["V2"], label="V2", color=goal_colors[2])
-    ax1.plot(trimmed_time, data["CBF"], label="CBF", color="red")
+    ax1.plot(trimmed_time, V1_array, label="V1", color=goal_colors[1])
+    ax1.plot(trimmed_time, V2_array, label="V2", color=goal_colors[2])
+    ax1.plot(trimmed_time, CBF_array, label="CBF", color="red")
 
     ax1.set_xlabel("Time step")
     ax1.set_ylabel("Value")
@@ -224,7 +227,6 @@ def plot_gradients_D(grad_V_list,
     return fig_gv
 
 def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', 'gradients_D']):
-
     traj_array     = exp.x_traj
     goal1          = exp.goal1
     goal2          = exp.goal2
@@ -233,17 +235,10 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
     safe_radius    = exp.safe_radius
     end_iter       = exp.end_iter
     dt             = exp.dt
-    L_f_V_list     = exp.L_f_V_list
-    L_g_V_list     = exp.L_g_V_list
-    L_f_h_list     = exp.L_f_h_list
-    L_g_h_list     = exp.L_g_h_list
-    v_x_list       = exp.v_x_list
-    v_y_list       = exp.v_y_list
     data           = exp.data
     u_opt_list     = exp.u_opt_list
     grad_h_list    = exp.grad_h_list
     grad_V_list    = exp.grad_V_list
-    g_list         = exp.g_list
     D_list         = exp.D_list
 
     traj_array = np.array(traj_array)
@@ -260,7 +255,10 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
     if 'traj' in plot:
         fig1 = plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius)
     if 'controls' in plot:
-        fig2 = plot_controls(trimmed_time, data, goal_colors, u_opt_list)
+        V1_array = data["V1"]
+        V2_array = data["V2"]
+        CBF_array = data["CBF"]
+        fig2 = plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_opt_list)
     if 'gradients_D' in plot:
         fig3 = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches, goal_colors)
     
@@ -274,6 +272,49 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
         for fig, plot_name in [(fig1, "traj"), (fig2, 'controls'), (fig3, 'gradients_D')]:
             if fig is not None:
                 fig.savefig(os.path.join(output_dir, f"{plot_name}.png"), dpi=300)
+                plt.close(fig)
+
+        print(f"\n Saved figures to {output_dir}")
+    else:
+        plt.show()
+
+def generate_multi_agent_plots(agent_list, sim_data, save=False, output_dir=None):
+
+    goal_colors = {1: "blue", 2: "green"}
+
+    figs = {}
+
+    for agent in agent_list:
+        trimmed_time = np.arange(agent.completion_iter+1) * agent.dt
+        V1_array = sim_data[agent.id]["V1"]
+        V2_array = sim_data[agent.id]["V2"]
+        CBF_array = sim_data[agent.id]["CBF"]
+        u_list = sim_data[agent.id]["u_list"]
+        grad_V_list = sim_data[agent.id]["grad_V_list"]
+        grad_h_list = sim_data[agent.id]["grad_h_list"]
+        D_list = sim_data[agent.id]["D_list"]
+
+        goal_switches_list = sorted(
+            [(goal_id, k) for k, goal_id in agent.goal_switches.items()],
+            key=lambda x: x[1]  # sort by k
+        )
+
+        figs[agent.id] = {}
+        figs[agent.id]["controls"] = plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_list)
+        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches_list, goal_colors)
+    
+    if save:
+
+        if output_dir is None:
+            output_dir = os.path.join(os.getcwd(), "Results")
+            os.makedirs(output_dir, exist_ok=True)
+
+        for agent_id, agent_figs in figs.items():
+            for plot_name, fig in agent_figs.items():
+                fig.savefig(
+                    os.path.join(output_dir, f"agent_{agent_id}_{plot_name}.png"),
+                    dpi=300,
+                )
                 plt.close(fig)
 
         print(f"\n Saved figures to {output_dir}")
@@ -603,6 +644,196 @@ def animate_competing_agents(
         return draw_frame(state["t"])
 
     anim = FuncAnimation(fig, update, init_func=init, save_count=len(x_traj), interval=interval_ms)
+
+    # --- Buttons ---
+    ax_play = fig.add_axes([0.35, 0.0, 0.12, 0.07])  # [left, bottom, width, height]
+    ax_replay = fig.add_axes([0.55, 0.0, 0.12, 0.07])
+
+    btn_play = Button(ax_play, "Pause")
+    btn_replay = Button(ax_replay, "Replay")
+
+    def on_play(_event):
+        state["playing"] = not state["playing"]
+        btn_play.label.set_text("Pause" if state["playing"] else "Play")
+        fig.canvas.draw_idle()
+
+    def on_replay(_event):
+        state["t"] = -1          # so next update draws frame 0 (not frame 1)
+        state["playing"] = True
+        btn_play.label.set_text("Pause")
+
+        print("Replay clicked")
+
+        # draw immediately so you see it reset right away
+        draw_frame(0)
+        fig.canvas.draw_idle()
+        btn_replay.label.set_text("Replay")
+
+    btn_play.on_clicked(on_play)
+    btn_replay.on_clicked(on_replay)
+
+    return fig, ax, anim
+
+def make_colors(goal_ids, color_map_name=None):
+    """
+    Generate goal colors based on goal_ids
+
+    Args:
+        goal_ids (dict[int: str]): Dictionary of color names based on goal ids
+
+    Returns:
+        _type_: _description_
+    """
+    if color_map_name is None:
+        cmap = plt.get_cmap("tab10")
+    else:
+        cmap = plt.get_cmap(color_map_name)
+
+    goal_ids = sorted(goal_ids)
+    return {gid: cmap(i % cmap.N) for i, gid in enumerate(goal_ids)}
+
+def animate_multi_agents(
+    agent_list,
+    goals,
+    safe_radius,
+    sim_data,
+    goal_colors=None,
+    agent_colors=None,
+    interval_ms=30,
+    trail=True,
+    figsize=(8, 8),
+):
+    trajectories = {}
+
+    T = -np.inf    
+    
+    for agent in agent_list:
+        trajectories[agent.id] = np.squeeze(np.asarray(sim_data[agent.id]["traj"]).reshape(len(sim_data[agent.id]["traj"]), -1))[:, :2]
+        if agent.completion_iter + 1 > T: # Choose larger T
+            T = agent.completion_iter + 1
+
+    # goal id per timestep from goal_switches
+    goal_id_per_t = {}
+    
+    for agent in agent_list:
+        goal_id_per_t[agent.id] = {}
+        goal_id_per_t[agent.id] = np.zeros(T, dtype=int)
+
+        goal_switches_list = sorted(
+            [(goal_id, k) for k, goal_id in agent.goal_switches.items()],
+            key=lambda x: x[1]  # sort by k
+        )
+
+        for i, (gid, start) in enumerate(goal_switches_list):
+            start = int(start)
+            end = int(goal_switches_list[i + 1][1]) if i + 1 < len(goal_switches_list) else T
+            goal_id_per_t[agent.id][start:min(end, T)] = int(gid)
+        goal_id_per_t[agent.id][goal_id_per_t[agent.id] == 0] = 1
+
+    # --- Figure/Axes (leave space at bottom for buttons) ---
+    fig, ax = plt.subplots(figsize=figsize)
+
+    # Add goals
+    if goal_colors is None:
+        goal_colors = make_colors(list(range(1, len(goals) + 1)), "Set2")
+
+    if agent_colors is None:
+        agent_colors = make_colors(list(range(0, len(agent_list))), "Set1")
+    
+    colors = list(goal_colors.values())
+
+    for i, goal in enumerate(goals, start=1):
+        gx, gy = goal
+        color = colors[(i - 1) % len(colors)]
+        circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
+        ax.add_patch(circle)
+        ax.text(gx, gy, str(i), color="black", fontsize=10,
+                ha="center", va="center", weight="bold")
+
+    artist_list = []
+
+    for agent in agent_list:
+        # Goal-based trajectory scatter artist
+        for i, color in enumerate(goal_colors):
+            artist_list.append(ax.scatter([], [], s=12, color=goal_colors[i+1]))
+
+        dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color=agent_colors[agent.id], label=f"Agent {agent.id}") # comma is important, it converts list returned by ax.plot to Line2D object
+        circle = plt.Circle((0, 0), safe_radius/2, color=agent_colors[agent.id], fill=False, linestyle="--")
+        artist_list.append(dot)
+        artist_list.append(circle)
+
+        ax.add_patch(circle)
+
+    # Limits / styling
+
+    goal_xy = np.vstack(goals) 
+    traj_xy = np.vstack(list(trajectories.values()))
+    all_xy = np.vstack([goal_xy, traj_xy])
+
+    xmin, ymin = all_xy.min(axis=0)
+    xmax, ymax = all_xy.max(axis=0)
+
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(ymin, ymax)
+    ax.set_aspect("equal", adjustable="box")
+    ax.grid(True)
+    ax.set_aspect('equal')
+    ax.legend(
+        loc="lower right",
+        borderaxespad=0.0,
+    )
+
+    # --- Animation state ---
+    state = {"t": 0, "playing": True}
+
+    def init():
+        for artist in artist_list:
+            if isinstance(artist, PathCollection):
+                artist.set_offsets(np.empty((0, 2)))
+            elif isinstance(artist, Line2D):
+                artist.set_data([], [])
+        
+        state["t"] = 0
+
+        return artist_list
+
+    def draw_frame(t):
+        if trail:
+            idx = np.arange(t + 1)
+        else:
+            idx = np.array([t])
+
+        artist_counter = 0
+
+        for agent in agent_list:
+            for goal_id, _ in enumerate(goals):
+                goal_indices = idx[goal_id_per_t[agent.id][idx] == goal_id + 1]
+                if len(goal_indices) != 0:
+                    artist_list[artist_counter].set_offsets(trajectories[agent.id][goal_indices])
+                else:
+                    artist_list[artist_counter].set_offsets(np.empty((0, 2)))
+                artist_counter = artist_counter + 1
+            
+            # dot
+            artist_list[artist_counter].set_data([trajectories[agent.id][t, 0]], [trajectories[agent.id][t, 1]])
+            artist_counter = artist_counter + 1
+
+            # circle
+            artist_list[artist_counter].center = (trajectories[agent.id][t, 0], trajectories[agent.id][t, 1])
+            artist_counter = artist_counter + 1
+
+        return artist_list
+
+    def update(_):
+        # "t == -1" means: draw frame 0 next (used by Replay)
+        if state["playing"]:
+            if state["t"] < 0:
+                state["t"] = 0
+            else:
+                state["t"] = min(state["t"] + 1, T - 1)
+        return draw_frame(state["t"])
+
+    anim = FuncAnimation(fig, update, init_func=init, save_count=T, interval=interval_ms)
 
     # --- Buttons ---
     ax_play = fig.add_axes([0.35, 0.0, 0.12, 0.07])  # [left, bottom, width, height]
