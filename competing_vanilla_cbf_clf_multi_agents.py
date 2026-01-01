@@ -74,8 +74,6 @@ def sim(sim_params, case):
     gauss_scale_factor = 10
     solver = OSQP()
 
-    # TODO: ADD GOAL-BASED TRAJECTORY SWITCHING FOR ANIMATION
-    # TODO: CREATE SEPARATE CONTROL, GRADIENT PLOTS FOR EACH AGENT
     # TODO: FIX COS_SIM TRACKING ISSUE
     # TODO: ADD "NO_SWITCH" CONDITION
     # TODO: ADD BARRIER SWITCHING?
@@ -101,12 +99,12 @@ def sim(sim_params, case):
 
         c = jnp.zeros(3)  # No linear cost term (nominal control is accounted for in CLFs)
 
-        h_stack     = jnp.concatenate([h_stack,     jnp.array([1.23], dtype=jnp.float32)])
-        L_f_h_stack = jnp.concatenate([L_f_h_stack, jnp.array([0.45], dtype=jnp.float32)])
-        L_g_h_stack = jnp.concatenate(
-            [L_g_h_stack, jnp.array([[0.8, -2.1]], dtype=jnp.float32)],
-            axis=0
-        )
+        # h_stack     = jnp.concatenate([h_stack,     jnp.array([1.23], dtype=jnp.float32)])
+        # L_f_h_stack = jnp.concatenate([L_f_h_stack, jnp.array([0.45], dtype=jnp.float32)])
+        # L_g_h_stack = jnp.concatenate(
+        #     [L_g_h_stack, jnp.array([[0.8, -2.1]], dtype=jnp.float32)],
+        #     axis=0
+        # )
 
         A = jnp.vstack([
             jnp.concatenate((L_g_V, jnp.array([-1.0])))[None, :],
@@ -157,12 +155,6 @@ def sim(sim_params, case):
                 u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
                 u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
 
-            # Update agent position
-            agent.pos = agent.pos + agent.x_dot(u_opt)*dt
-            
-            # Store traj and u for this agent
-            current_agent_pos.append(agent.pos)
-
             sim_data[agent.id]["traj"].append(agent.pos)
             sim_data[agent.id]["V1"].append(fixed_goal_clf1(agent_list[0].pos))
             sim_data[agent.id]["V2"].append(fixed_goal_clf2(agent_list[0].pos))
@@ -171,6 +163,12 @@ def sim(sim_params, case):
             sim_data[agent.id]["grad_h_list"].append(cbf_list[0]["grad_h"])
             sim_data[agent.id]["D_list"].append([agent.cos_sim, agent.cos_sim])
             sim_data[agent.id]["u_list"].append(u_opt)
+
+            # Update agent position
+            agent.pos = agent.pos + agent.x_dot(u_opt)*dt
+            
+            # Store traj and u for this agent
+            current_agent_pos.append(agent.pos)
 
         experiment_complete = True
 
@@ -201,7 +199,7 @@ def main(case, save=False):
     agent_list, sim_data, logs, anim = sim(sim_params, case)
     sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
-    # generate_multi_agent_plots(agent_list, sim_data)
+    generate_multi_agent_plots(agent_list, sim_data, save)
 
 if __name__ == "__main__":
         main(case = "cos_sim", save=False)

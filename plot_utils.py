@@ -123,7 +123,7 @@ def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
 
     return fig
 
-def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_opt_list):
+def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_opt_list, agent_id = None):
 
     fig, axs = plt.subplots(2, 1, figsize=(10, 10))
     ax1, ax2 = axs.flatten()
@@ -150,7 +150,10 @@ def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_op
     ax2.legend(loc="best")
     ax2.grid(True)
 
-    fig.suptitle("System Trajectory and Control Values")
+    if agent_id is None:
+        fig.suptitle("Control Values")
+    else:
+        fig.suptitle(f"Control Values (Agent {agent_id})")
 
     return fig
 
@@ -158,7 +161,8 @@ def plot_gradients_D(grad_V_list,
                      grad_h_list,
                      D_list,
                      trimmed_time,
-                     goal_switches, goal_colors):
+                     goal_switches, goal_colors,
+                     agent_id = None):
     
     grad_V_array = np.array(grad_V_list)
     D_array = np.array(D_list)  # scalar list → 1D array
@@ -215,14 +219,16 @@ def plot_gradients_D(grad_V_list,
         color = clf_colors[j % len(clf_colors)]
         ax_D.plot(trimmed_time, D_array[:, j], color=color, linewidth=1.8, label=f"D({j+1})")
 
-    ax_D.set_title("Similarity angle per CLF over time")
+    ax_D.set_title("Cos similarity angle per CLF over time")
     ax_D.set_xlabel("Time (s)")
     ax_D.set_ylabel("θ (rad)")
     ax_D.grid(True)
     ax_D.legend(loc="best")
 
-    # Optional: remove global legend since each subplot now has its own
-    fig_gv.suptitle("∇h(x), ∇V(x), and θ over Time (Color-Coded by Active CLF)")
+    if agent_id is None:
+        fig_gv.suptitle("∇h(x), ∇V(x), and cos sim")
+    else:
+        fig_gv.suptitle(f"∇h(x), ∇V(x), and cos sim (Agent {agent_id})")
 
     return fig_gv
 
@@ -286,13 +292,13 @@ def generate_multi_agent_plots(agent_list, sim_data, save=False, output_dir=None
 
     for agent in agent_list:
         trimmed_time = np.arange(agent.completion_iter+1) * agent.dt
-        V1_array = sim_data[agent.id]["V1"]
-        V2_array = sim_data[agent.id]["V2"]
-        CBF_array = sim_data[agent.id]["CBF"]
-        u_list = sim_data[agent.id]["u_list"]
-        grad_V_list = sim_data[agent.id]["grad_V_list"]
-        grad_h_list = sim_data[agent.id]["grad_h_list"]
-        D_list = sim_data[agent.id]["D_list"]
+        V1_array = np.array(sim_data[agent.id]["V1"][0:agent.completion_iter+1])
+        V2_array = np.array(sim_data[agent.id]["V2"][0:agent.completion_iter+1])
+        CBF_array = np.array(sim_data[agent.id]["CBF"][0:agent.completion_iter+1])
+        u_list = np.array(sim_data[agent.id]["u_list"][0:agent.completion_iter+1])
+        grad_V_list = np.array(sim_data[agent.id]["grad_V_list"][0:agent.completion_iter+1])
+        grad_h_list = np.array(sim_data[agent.id]["grad_h_list"][0:agent.completion_iter+1])
+        D_list = np.array(sim_data[agent.id]["D_list"][0:agent.completion_iter+1])
 
         goal_switches_list = sorted(
             [(goal_id, k) for k, goal_id in agent.goal_switches.items()],
@@ -300,8 +306,8 @@ def generate_multi_agent_plots(agent_list, sim_data, save=False, output_dir=None
         )
 
         figs[agent.id] = {}
-        figs[agent.id]["controls"] = plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_list)
-        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches_list, goal_colors)
+        figs[agent.id]["controls"] = plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_list, agent.id)
+        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches_list, goal_colors, agent.id)
     
     if save:
 
