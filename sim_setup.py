@@ -141,7 +141,7 @@ def fixed_sim_params():
     clf_slack_penalty = 1.0
     safe_radius = 0.25
     clf_gain = 10.0
-    cbf_gain = 1.0
+    cbf_gain = 5.0
     U_MAX = 10.0*jnp.array([1.0, 1.0])
     m = len(U_MAX)
     var_dim = m + 1
