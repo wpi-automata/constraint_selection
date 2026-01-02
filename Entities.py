@@ -1,7 +1,7 @@
 
 import jax.numpy as jnp
 from Dynamics import *
-
+import functools
 class Entity:
     pos: jnp.ndarray
     dynamics: ControlAffineDynamics
@@ -40,7 +40,7 @@ class Entity:
 
 class Agent(Entity):
     id: int
-    clf_list: list[int] # List of CLFs assigned to this agent
+    clf_list: list[functools.partial] # List of CLFs assigned to this agent
     clf_completion_list: list[bool] # Flags to indicate whether CLF has been completed or not
     current_clf: int
     V: float
@@ -146,8 +146,14 @@ class Agent(Entity):
         # Switch if current option is not the best
         if best is not None and self.current_clf != best["clf_id"]:
             if k*self.dt - self.last_switch_time >= self.min_dwell_time_threshold:
+
                 self.current_clf = best["clf_id"]
-                self.logs.append(f"[Switch] Agent {self.id} switched to goal {best['clf_id'] + 1} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+
+                if not self.initialized:
+                    self.initialized = True
+                    self.logs.append(f"Agent {self.id} initialized with goal {best['clf_id'] + 1}")
+                else:
+                    self.logs.append(f"[Switch] Agent {self.id} switched to goal {best['clf_id'] + 1} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
                 self.goal_switches[k] = self.current_clf + 1
 
                 self.V = best["V"]
@@ -156,10 +162,6 @@ class Agent(Entity):
                 self.grad_V = best["grad_V"]
                 self.cos_sim = float(best["D"])
                 self.last_switch_time = k*self.dt
-
-                if not self.initialized:
-                    self.initialized = True
-                    self.logs.append(f"Agent {self.id} initialized")
         else: # Just update current clf data
             self.V = self.clf_data_list[self.current_clf]["V"]
             self.L_f_V = self.clf_data_list[self.current_clf]["L_f_V"]

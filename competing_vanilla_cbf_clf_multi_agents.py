@@ -47,10 +47,13 @@ def sim(sim_params, case):
     )
 
     # Define list of CLFs
-    fixed_goal_clf1 = partial(clf, goal=goal1)
-    fixed_goal_clf2 = partial(clf, goal=goal2)
 
-    clf_list = [fixed_goal_clf1, fixed_goal_clf2]
+    goals = [goal1, goal2, np.array([-1.0, -1.0])]
+
+    clf_list = []
+
+    for goal in goals:
+        clf_list.append(partial(clf, goal=goal))    
 
     agent_list = [Agent(0, dt, x_true, dynamics, U_MAX, clf_list, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold),
                   Agent(1, dt, agent2_pos, dynamics, U_MAX, clf_list, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold)]
@@ -61,8 +64,7 @@ def sim(sim_params, case):
     for agent in agent_list:
         sim_data[agent.id] = {
             "traj": [],
-            "V1": [],
-            "V2": [],
+            "V_list_dict": {},
             "CBF": [],
             "grad_V_list": [],
             "grad_h_list": [],
@@ -71,9 +73,17 @@ def sim(sim_params, case):
             "goal_completion_threshold": goal_completion_threshold
         }
 
+        for goal_id, _ in enumerate(agent.clf_list):
+            sim_data[agent.id]["V_list_dict"][goal_id] = []
+
     gauss_scale_factor = 10
     solver = OSQP()
 
+    # TODO: MAKE SURE CODE SUPPORTS VARYING NUMBER OF GOALS BETWEEN AGENTS (EXAMPLE: AGENT 0 has 2 goals, agent 1 has 3 goals)
+    # TODO: ANIMATION: PLOT GOALS BASED ON GOAL IDs, NOT GOAL INDEX
+    # TODO: ACCOMODATE MULTIPLE CBF plotting
+    # TODO: ACCOMODATE 1 AGENT (h_stack IS 0 WITH NO OTHER AGENT)    
+    
     # TODO: FIX COS_SIM TRACKING ISSUE
     # TODO: ADD "NO_SWITCH" CONDITION
     # TODO: ADD BARRIER SWITCHING?
@@ -98,13 +108,6 @@ def sim(sim_params, case):
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
 
         c = jnp.zeros(3)  # No linear cost term (nominal control is accounted for in CLFs)
-
-        # h_stack     = jnp.concatenate([h_stack,     jnp.array([1.23], dtype=jnp.float32)])
-        # L_f_h_stack = jnp.concatenate([L_f_h_stack, jnp.array([0.45], dtype=jnp.float32)])
-        # L_g_h_stack = jnp.concatenate(
-        #     [L_g_h_stack, jnp.array([[0.8, -2.1]], dtype=jnp.float32)],
-        #     axis=0
-        # )
 
         A = jnp.vstack([
             jnp.concatenate((L_g_V, jnp.array([-1.0])))[None, :],
@@ -156,13 +159,14 @@ def sim(sim_params, case):
                 u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
 
             sim_data[agent.id]["traj"].append(agent.pos)
-            sim_data[agent.id]["V1"].append(fixed_goal_clf1(agent_list[0].pos))
-            sim_data[agent.id]["V2"].append(fixed_goal_clf2(agent_list[0].pos))
             sim_data[agent.id]["CBF"].append(cbf(agent_list[0].pos, agent_list[1].pos, safe_radius))
             sim_data[agent.id]["grad_V_list"].append(agent.grad_V)
             sim_data[agent.id]["grad_h_list"].append(cbf_list[0]["grad_h"])
             sim_data[agent.id]["D_list"].append([agent.cos_sim, agent.cos_sim])
             sim_data[agent.id]["u_list"].append(u_opt)
+
+            for goal_id, func in enumerate(agent.clf_list):
+                sim_data[agent.id]["V_list_dict"][goal_id].append(func(agent.pos))
 
             # Update agent position
             agent.pos = agent.pos + agent.x_dot(u_opt)*dt
@@ -188,7 +192,7 @@ def sim(sim_params, case):
     print(f"Agent 1 lowest clf {agent_list[1].lowest_CLF_id} at : {agent_list[1].lowest_CLF_value} and x = {agent_list[1].lowest_CLF_pos}")
 
     _, _, anim = animate_multi_agents(agent_list,
-                                          [goal1, goal2],
+                                          goals,
                                           safe_radius,
                                           sim_data)
 

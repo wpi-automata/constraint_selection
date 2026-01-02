@@ -157,6 +157,40 @@ def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_op
 
     return fig
 
+def plot_controls_multi(trimmed_time, V_list_dict, CBF_array, goal_colors, u_opt_list, agent_id = None):
+
+    fig, axs = plt.subplots(2, 1, figsize=(10, 10))
+    ax1, ax2 = axs.flatten()
+
+    for goal_id, V_arr in V_list_dict.items():
+        ax1.plot(trimmed_time, V_arr, label= f"V_{goal_id}", color=goal_colors[goal_id+1])
+
+    ax1.plot(trimmed_time, CBF_array, label="CBF", color="red")
+
+    ax1.set_xlabel("Time step")
+    ax1.set_ylabel("Value")
+    ax1.set_title("V1, V2, and CBF vs Time")
+    ax1.legend(loc="best")
+    ax1.grid()
+
+    # --- Subplot 2: u_opt ---
+    u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
+
+    ax2.plot(trimmed_time, u_opt_array[:, 0], label="x_dot")
+    ax2.plot(trimmed_time, u_opt_array[:, 1], label="y_dot")
+    ax2.set_xlabel("Time (s)")
+    ax2.set_ylabel("Control input")
+    ax2.set_title("Optimal control inputs over time")
+    ax2.legend(loc="best")
+    ax2.grid(True)
+
+    if agent_id is None:
+        fig.suptitle("Control Values")
+    else:
+        fig.suptitle(f"Control Values (Agent {agent_id})")
+
+    return fig
+
 def plot_gradients_D(grad_V_list,
                      grad_h_list,
                      D_list,
@@ -286,19 +320,23 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
 
 def generate_multi_agent_plots(agent_list, sim_data, save=False, output_dir=None):
 
-    goal_colors = {1: "blue", 2: "green"}
+    # goal_colors = {1: "blue", 2: "green"}
 
     figs = {}
 
     for agent in agent_list:
         trimmed_time = np.arange(agent.completion_iter+1) * agent.dt
-        V1_array = np.array(sim_data[agent.id]["V1"][0:agent.completion_iter+1])
-        V2_array = np.array(sim_data[agent.id]["V2"][0:agent.completion_iter+1])
-        CBF_array = np.array(sim_data[agent.id]["CBF"][0:agent.completion_iter+1])
-        u_list = np.array(sim_data[agent.id]["u_list"][0:agent.completion_iter+1])
-        grad_V_list = np.array(sim_data[agent.id]["grad_V_list"][0:agent.completion_iter+1])
-        grad_h_list = np.array(sim_data[agent.id]["grad_h_list"][0:agent.completion_iter+1])
-        D_list = np.array(sim_data[agent.id]["D_list"][0:agent.completion_iter+1])
+        CBF_array = np.asarray(sim_data[agent.id]["CBF"][0:agent.completion_iter+1])
+        u_list = np.asarray(sim_data[agent.id]["u_list"][0:agent.completion_iter+1])
+        grad_V_list = np.asarray(sim_data[agent.id]["grad_V_list"][0:agent.completion_iter+1])
+        grad_h_list = np.asarray(sim_data[agent.id]["grad_h_list"][0:agent.completion_iter+1])
+        D_list = np.asarray(sim_data[agent.id]["D_list"][0:agent.completion_iter+1])
+
+        for goal_id, V_list in sim_data[agent.id]["V_list_dict"].items():
+            sim_data[agent.id]["V_list_dict"][goal_id] = np.asarray(V_list[0:agent.completion_iter+1])
+
+        goal_ids = [goal_id+1 for goal_id, _ in enumerate(agent.clf_list)]
+        goal_colors = make_colors(goal_ids, "Set2")
 
         goal_switches_list = sorted(
             [(goal_id, k) for k, goal_id in agent.goal_switches.items()],
@@ -306,7 +344,7 @@ def generate_multi_agent_plots(agent_list, sim_data, save=False, output_dir=None
         )
 
         figs[agent.id] = {}
-        figs[agent.id]["controls"] = plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_list, agent.id)
+        figs[agent.id]["controls"] = plot_controls_multi(trimmed_time, sim_data[agent.id]["V_list_dict"], CBF_array, goal_colors, u_list, agent.id)
         figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches_list, goal_colors, agent.id)
     
     if save:
@@ -779,8 +817,8 @@ def animate_multi_agents(
     xmin, ymin = all_xy.min(axis=0)
     xmax, ymax = all_xy.max(axis=0)
 
-    ax.set_xlim(xmin, xmax)
-    ax.set_ylim(ymin, ymax)
+    ax.set_xlim(xmin - safe_radius, xmax + safe_radius)
+    ax.set_ylim(ymin - safe_radius, ymax + safe_radius)
     ax.set_aspect("equal", adjustable="box")
     ax.grid(True)
     ax.set_aspect('equal')
