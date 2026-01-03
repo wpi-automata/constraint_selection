@@ -3,19 +3,15 @@ from tqdm import tqdm
 from functools import partial
 
 import jax.numpy as jnp
-from jax.scipy.stats import norm
-from jax import jit, grad
+from jax import jit
 from jaxopt import BoxOSQP as OSQP
 
 from sim_setup import *
-from deadlock_proximity import signed_prox_func
 
-from plot_utils import ExperimentData, generate_multi_agent_plots, animate_multi_agents, sim_info, animate
-import matplotlib.pyplot as plt
+from plot_utils import generate_multi_agent_plots, animate_multi_agents, sim_info, animate
 
 from controls import vanilla_cbf_circle as cbf
 from controls import vanilla_clf as clf
-from sensor import ubiased_noisy_sensor as sensor
 
 from sim_utils import *
 
@@ -48,15 +44,19 @@ def sim(sim_params, case):
 
     # Define list of CLFs
 
+    goal_assignments = [[0], [2]]
     goals = [goal1, goal2, np.array([-1.0, -1.0])]
+    init_poses = [x_true, agent2_pos]
 
-    clf_list = []
+    agent_list = []
 
-    for goal in goals:
-        clf_list.append(partial(clf, goal=goal))    
+    for i, init_pose in enumerate(init_poses):
+        agent_goal_dict = {}
 
-    agent_list = [Agent(0, dt, x_true, dynamics, U_MAX, clf_list, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold),
-                  Agent(1, dt, agent2_pos, dynamics, U_MAX, clf_list, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold)]
+        for goal_id in goal_assignments[i]:
+            agent_goal_dict[goal_id+1] = partial(clf, goal=goals[goal_id])
+
+        agent_list.append(Agent(i, dt, init_pose, dynamics, U_MAX, agent_goal_dict, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold))
 
     logs = []
     sim_data = {}
@@ -73,7 +73,7 @@ def sim(sim_params, case):
             "goal_completion_threshold": goal_completion_threshold
         }
 
-        for goal_id, _ in enumerate(agent.clf_list):
+        for goal_id in agent.goal_dict.keys():
             sim_data[agent.id]["V_list_dict"][goal_id] = []
 
     gauss_scale_factor = 10
@@ -95,9 +95,9 @@ def sim(sim_params, case):
     # -------------------------------------------------- Initialize agents --------------------------------------------------
 
     for agent in agent_list:
-            conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
+            conflict_data, clf_dict, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
             agent.cbf_list = cbf_list
-            agent.clf_data_list = clf_data_list
+            agent.clf_data_dict = clf_dict
             agent.update_current_clf(conflict_data, 0)
 
     # -------------------------------------------------- QP Function -----------------------------------------------------------
@@ -143,7 +143,7 @@ def sim(sim_params, case):
         current_agent_pos = []
 
         for agent in agent_list:
-            if all(agent.clf_completion_list): # All goals completed
+            if all(agent.goal_completion_dict.values()): # All goals completed
                  u_opt = jnp.zeros(agent.U_MAX.shape)
             else:
                 # Update current clf
@@ -165,7 +165,7 @@ def sim(sim_params, case):
             sim_data[agent.id]["D_list"].append([agent.cos_sim, agent.cos_sim])
             sim_data[agent.id]["u_list"].append(u_opt)
 
-            for goal_id, func in enumerate(agent.clf_list):
+            for goal_id, func in agent.goal_dict.items():
                 sim_data[agent.id]["V_list_dict"][goal_id].append(func(agent.pos))
 
             # Update agent position
@@ -177,7 +177,7 @@ def sim(sim_params, case):
         experiment_complete = True
 
         for agent in agent_list:
-            experiment_complete = experiment_complete and all(agent.clf_completion_list) # check if all goals for this agent have been reached
+            experiment_complete = experiment_complete and all(agent.goal_completion_dict.values()) # check if all goals for this agent have been reached
             
         if experiment_complete:
             break
@@ -196,14 +196,14 @@ def sim(sim_params, case):
                                           safe_radius,
                                           sim_data)
 
-    return agent_list, sim_data, logs, anim
+    return agent_list, sim_data, goals, logs, anim
 
 def main(case, save=False):
     sim_params = fixed_sim_params()
-    agent_list, sim_data, logs, anim = sim(sim_params, case)
+    agent_list, sim_data, goals, logs, anim = sim(sim_params, case)
     sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
-    generate_multi_agent_plots(agent_list, sim_data, save)
+    generate_multi_agent_plots(agent_list, sim_data, goals, save)
 
 if __name__ == "__main__":
         main(case = "cos_sim", save=False)

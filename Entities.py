@@ -40,8 +40,8 @@ class Entity:
 
 class Agent(Entity):
     id: int
-    clf_list: list[functools.partial] # List of CLFs assigned to this agent
-    clf_completion_list: list[bool] # Flags to indicate whether CLF has been completed or not
+    goal_dict: dict[int, functools.partial] # List of CLFs assigned to this agent
+    goal_completion_dict: dict[int, bool] # Flags to indicate whether CLF has been completed or not
     current_clf: int
     V: float
     L_f_V: jnp.ndarray
@@ -51,7 +51,7 @@ class Agent(Entity):
     cbf_list: list[float]
     logs: list[str]
     
-    def __init__(self, id, dt, init_pos, dynamics, U_MAX, clf_list,
+    def __init__(self, id, dt, init_pos, dynamics, U_MAX, goal_dict,
                  min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold):
         
         super().__init__(init_pos, dynamics, U_MAX)
@@ -67,8 +67,10 @@ class Agent(Entity):
         self.grad_V = None                                              # current CLF grad Value
         self.cos_sim = None
 
-        self.clf_list = clf_list                                        # list[functools.partial] of clf functions
-        self.clf_completion_list = [False] * len(clf_list)              # list[float] of flags to track which goal was completed
+        self.goal_dict = goal_dict                                      
+        self.goal_completion_dict = {}
+        for goal_id in self.goal_dict.keys():
+            self.goal_completion_dict[goal_id] = False                   
 
         self.cbf_list = []                                              # list[dict[str, jnp.ndarray | int]]
                                                                         #   dict keys:
@@ -78,7 +80,7 @@ class Agent(Entity):
                                                                         #       L_g_h: jnp.ndarray
                                                                         #       grad_h: jnp.ndarray 
 
-        self.clf_data_list = []                                         # list[dict[str, jnp.ndarray | int]]
+        self.clf_data_list = []                                         # dict[dict[str, jnp.ndarray | int]]
                                                                         #   dict keys:
                                                                         #       'id': int,
                                                                         #       'V': jnp.ndarray,        # scalar
@@ -109,23 +111,23 @@ class Agent(Entity):
             f"L_f_V: {self.L_f_V}",
             f"L_g_V: {self.L_g_V}",
             f"cos_sim: {self.cos_sim}",
-            f"clf_list: {self.clf_list}",
-            f"clf_completion_list: {self.clf_completion_list}"
+            f"goal_dict: {self.goal_dict}",
+            f"goal_completion_dict: {self.goal_completion_dict}"
         ])
 
     def update_current_clf(self, conflict_data, k):
-        ### 1. Update clf_completion_list
+        ### 1. Update goal_completion_dict
         for item in conflict_data:
-            if self.clf_completion_list[item["clf_id"]] == False:
-                goal = jnp.array(self.clf_list[item["clf_id"]].keywords["goal"])
+            if self.goal_completion_dict[item["clf_id"]] == False:
+                goal = jnp.asarray(self.goal_dict[item["clf_id"]].keywords["goal"])
                 if self.euclidean_distance(goal) <= self.goal_completion_threshold:
-                    self.clf_completion_list[item["clf_id"]] = True
-                    self.logs.append(f"[Goal Completion] Agent {self.id} reached goal {item['clf_id'] + 1} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                    self.goal_completion_dict[item["clf_id"]] = True
+                    self.logs.append(f"[Goal Completion] Agent {self.id} reached goal {item['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
     
         ### 2. Filter "complete" candidates 
         candidate_CLFs = [
             item for item in conflict_data
-            if not self.clf_completion_list[item["clf_id"]]
+            if not self.goal_completion_dict[item["clf_id"]]
         ]
 
         if not candidate_CLFs:
@@ -151,10 +153,10 @@ class Agent(Entity):
 
                 if not self.initialized:
                     self.initialized = True
-                    self.logs.append(f"Agent {self.id} initialized with goal {best['clf_id'] + 1}")
+                    self.logs.append(f"Agent {self.id} initialized with goal {best['clf_id']}")
                 else:
-                    self.logs.append(f"[Switch] Agent {self.id} switched to goal {best['clf_id'] + 1} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
-                self.goal_switches[k] = self.current_clf + 1
+                    self.logs.append(f"[Switch] Agent {self.id} switched to goal {best['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                self.goal_switches[k] = self.current_clf
 
                 self.V = best["V"]
                 self.L_f_V = best["L_f_V"]

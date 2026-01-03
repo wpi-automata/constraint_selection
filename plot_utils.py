@@ -38,7 +38,6 @@ class ExperimentData:
     g_list: Optional[List] = None
     D_list: Optional[List] = None
 
-
 def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
 
     fig = plt.figure(figsize=(10, 10))
@@ -157,13 +156,13 @@ def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_op
 
     return fig
 
-def plot_controls_multi(trimmed_time, V_list_dict, CBF_array, goal_colors, u_opt_list, agent_id = None):
+def plot_controls_multi(trimmed_time, V_list_dict, CBF_array, goal_colors, u_opt_list, agent = None):
 
     fig, axs = plt.subplots(2, 1, figsize=(10, 10))
     ax1, ax2 = axs.flatten()
 
     for goal_id, V_arr in V_list_dict.items():
-        ax1.plot(trimmed_time, V_arr, label= f"V_{goal_id}", color=goal_colors[goal_id+1])
+        ax1.plot(trimmed_time, V_arr, label= f"V_{goal_id}", color=goal_colors[goal_id])
 
     ax1.plot(trimmed_time, CBF_array, label="CBF", color="red")
 
@@ -184,10 +183,10 @@ def plot_controls_multi(trimmed_time, V_list_dict, CBF_array, goal_colors, u_opt
     ax2.legend(loc="best")
     ax2.grid(True)
 
-    if agent_id is None:
+    if agent is None:
         fig.suptitle("Control Values")
     else:
-        fig.suptitle(f"Control Values (Agent {agent_id})")
+        fig.suptitle(f"Control Values (Agent {agent.id})")
 
     return fig
 
@@ -196,7 +195,7 @@ def plot_gradients_D(grad_V_list,
                      D_list,
                      trimmed_time,
                      goal_switches, goal_colors,
-                     agent_id = None):
+                     agent = None):
     
     grad_V_array = np.array(grad_V_list)
     D_array = np.array(D_list)  # scalar list → 1D array
@@ -259,10 +258,10 @@ def plot_gradients_D(grad_V_list,
     ax_D.grid(True)
     ax_D.legend(loc="best")
 
-    if agent_id is None:
+    if agent is None:
         fig_gv.suptitle("∇h(x), ∇V(x), and cos sim")
     else:
-        fig_gv.suptitle(f"∇h(x), ∇V(x), and cos sim (Agent {agent_id})")
+        fig_gv.suptitle(f"∇h(x), ∇V(x), and cos sim (Agent {agent.id})")
 
     return fig_gv
 
@@ -318,9 +317,7 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
     else:
         plt.show()
 
-def generate_multi_agent_plots(agent_list, sim_data, save=False, output_dir=None):
-
-    # goal_colors = {1: "blue", 2: "green"}
+def generate_multi_agent_plots(agent_list, sim_data, goals, save=False, output_dir=None):
 
     figs = {}
 
@@ -335,8 +332,7 @@ def generate_multi_agent_plots(agent_list, sim_data, save=False, output_dir=None
         for goal_id, V_list in sim_data[agent.id]["V_list_dict"].items():
             sim_data[agent.id]["V_list_dict"][goal_id] = np.asarray(V_list[0:agent.completion_iter+1])
 
-        goal_ids = [goal_id+1 for goal_id, _ in enumerate(agent.clf_list)]
-        goal_colors = make_colors(goal_ids, "Set2")
+        goal_colors = make_colors(list(range(1, len(goals)+1)), "Set2")
 
         goal_switches_list = sorted(
             [(goal_id, k) for k, goal_id in agent.goal_switches.items()],
@@ -344,8 +340,8 @@ def generate_multi_agent_plots(agent_list, sim_data, save=False, output_dir=None
         )
 
         figs[agent.id] = {}
-        figs[agent.id]["controls"] = plot_controls_multi(trimmed_time, sim_data[agent.id]["V_list_dict"], CBF_array, goal_colors, u_list, agent.id)
-        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches_list, goal_colors, agent.id)
+        figs[agent.id]["controls"] = plot_controls_multi(trimmed_time, sim_data[agent.id]["V_list_dict"], CBF_array, goal_colors, u_list, agent)
+        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches_list, goal_colors, agent)
     
     if save:
 
@@ -779,16 +775,16 @@ def animate_multi_agents(
 
     # Add goals
     if goal_colors is None:
-        goal_colors = make_colors(list(range(1, len(goals) + 1)), "Set2")
+        goal_colors = make_colors(list(range(1, len(goals)+1)), "Set2")
 
     if agent_colors is None:
         agent_colors = make_colors(list(range(0, len(agent_list))), "Set1")
     
     colors = list(goal_colors.values())
 
-    for i, goal in enumerate(goals, start=1):
+    for i, goal in enumerate(goals):
         gx, gy = goal
-        color = colors[(i - 1) % len(colors)]
+        color = colors[i]
         circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
         ax.add_patch(circle)
         ax.text(gx, gy, str(i), color="black", fontsize=10,
@@ -798,8 +794,11 @@ def animate_multi_agents(
 
     for agent in agent_list:
         # Goal-based trajectory scatter artist
-        for i, color in enumerate(goal_colors):
-            artist_list.append(ax.scatter([], [], s=12, color=goal_colors[i+1]))
+        # for i, color in enumerate(goal_colors):
+        #     artist_list.append(ax.scatter([], [], s=12, color=goal_colors[i+1]))
+
+        for goal_id in agent.goal_dict.keys():
+            artist_list.append(ax.scatter([], [], s=12, color=goal_colors[goal_id]))
 
         dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color=agent_colors[agent.id], label=f"Agent {agent.id}") # comma is important, it converts list returned by ax.plot to Line2D object
         circle = plt.Circle((0, 0), safe_radius/2, color=agent_colors[agent.id], fill=False, linestyle="--")
@@ -847,11 +846,11 @@ def animate_multi_agents(
         else:
             idx = np.array([t])
 
-        artist_counter = 0
+        artist_counter = 0 # Keeps track of which artist to use in artist list, since there are multiple types of artists.
 
         for agent in agent_list:
-            for goal_id, _ in enumerate(goals):
-                goal_indices = idx[goal_id_per_t[agent.id][idx] == goal_id + 1]
+            for goal_id in agent.goal_dict.keys():
+                goal_indices = idx[goal_id_per_t[agent.id][idx] == goal_id]
                 if len(goal_indices) != 0:
                     artist_list[artist_counter].set_offsets(trajectories[agent.id][goal_indices])
                 else:
