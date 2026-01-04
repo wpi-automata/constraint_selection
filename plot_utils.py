@@ -156,7 +156,7 @@ def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_op
 
     return fig
 
-def plot_controls_multi(trimmed_time, V_list_dict, CBF_array, goal_colors, u_opt_list, agent = None):
+def plot_controls_multi(trimmed_time, V_list_dict, CBF_list_dict, goal_colors, agent_colors, u_opt_list, agent = None):
 
     fig, axs = plt.subplots(2, 1, figsize=(10, 10))
     ax1, ax2 = axs.flatten()
@@ -164,7 +164,8 @@ def plot_controls_multi(trimmed_time, V_list_dict, CBF_array, goal_colors, u_opt
     for goal_id, V_arr in V_list_dict.items():
         ax1.plot(trimmed_time, V_arr, label= f"V_{goal_id}", color=goal_colors[goal_id])
 
-    ax1.plot(trimmed_time, CBF_array, label="CBF", color="red")
+    for CBF_id, data in CBF_list_dict.items():
+        ax1.plot(trimmed_time, data["h_list"], label=f"CBF {CBF_id}", color=agent_colors[CBF_id])
 
     ax1.set_xlabel("Time step")
     ax1.set_ylabel("Value")
@@ -190,12 +191,7 @@ def plot_controls_multi(trimmed_time, V_list_dict, CBF_array, goal_colors, u_opt
 
     return fig
 
-def plot_gradients_D(grad_V_list,
-                     grad_h_list,
-                     D_list,
-                     trimmed_time,
-                     goal_switches, goal_colors,
-                     agent = None):
+def plot_gradients_D(grad_V_list, CBF_list_dict, D_list, trimmed_time, goal_switches, goal_colors, agent_colors, agent = None):
     
     grad_V_array = np.array(grad_V_list)
     D_array = np.array(D_list)  # scalar list → 1D array
@@ -204,17 +200,20 @@ def plot_gradients_D(grad_V_list,
     fig_gv, axs_gv = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
     ax_gradh, ax_gradV, ax_D = axs_gv
 
-    grad_h_array = np.array(grad_h_list)
+    # # # --- Plot ∇h(x) components ---
+    # for i, (goal_id, start_idx) in enumerate(goal_switches):
+    #     color = goal_colors.get(goal_id, "gray")
+    #     end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(trimmed_time) - 1
+    #     t_seg = trimmed_time[start_idx:end_idx + 1]
+    #     gradh_seg = grad_h_array[start_idx:end_idx + 1]
+    #     ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x" if i == 0 else "")
+        
+    #     if gradh_seg.shape[1] > 1:
+    #         ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂y" if i == 0 else "")
 
-    # # --- Plot ∇h(x) components ---
-    for i, (goal_id, start_idx) in enumerate(goal_switches):
-        color = goal_colors.get(goal_id, "gray")
-        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(trimmed_time) - 1
-        t_seg = trimmed_time[start_idx:end_idx + 1]
-        gradh_seg = grad_h_array[start_idx:end_idx + 1]
-        ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x" if i == 0 else "")
-        if gradh_seg.shape[1] > 1:
-            ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂y" if i == 0 else "")
+    for CBF_id, data in CBF_list_dict.items():
+        ax_gradh.plot(trimmed_time, data["grad_h_list"][:, 0], linestyle="-", label=f"CBF {CBF_id} | ∂h/∂x", color=agent_colors[CBF_id])
+        ax_gradh.plot(trimmed_time, data["grad_h_list"][:, 1], linestyle="--", label=f"CBF {CBF_id} | ∂h/∂y", color=agent_colors[CBF_id])
 
     ax_gradh.set_title("Gradient of h over time")
     ax_gradh.set_ylabel("∇h components")
@@ -321,18 +320,24 @@ def generate_multi_agent_plots(agent_list, sim_data, goals, save=False, output_d
 
     figs = {}
 
+    goal_colors = make_colors(list(range(1, len(goals)+1)), "Set2")
+
     for agent in agent_list:
         trimmed_time = np.arange(agent.completion_iter+1) * agent.dt
-        CBF_array = np.asarray(sim_data[agent.id]["CBF"][0:agent.completion_iter+1])
+        # CBF_array = np.asarray(sim_data[agent.id]["CBF"][0:agent.completion_iter+1])
         u_list = np.asarray(sim_data[agent.id]["u_list"][0:agent.completion_iter+1])
         grad_V_list = np.asarray(sim_data[agent.id]["grad_V_list"][0:agent.completion_iter+1])
-        grad_h_list = np.asarray(sim_data[agent.id]["grad_h_list"][0:agent.completion_iter+1])
+        # grad_h_list = np.asarray(sim_data[agent.id]["grad_h_list"][0:agent.completion_iter+1])
         D_list = np.asarray(sim_data[agent.id]["D_list"][0:agent.completion_iter+1])
 
         for goal_id, V_list in sim_data[agent.id]["V_list_dict"].items():
             sim_data[agent.id]["V_list_dict"][goal_id] = np.asarray(V_list[0:agent.completion_iter+1])
 
-        goal_colors = make_colors(list(range(1, len(goals)+1)), "Set2")
+        for data in sim_data[agent.id]["CBF_data_dict"].values():
+            data["h_list"] = np.asarray(data["h_list"][0:agent.completion_iter+1])
+            data["grad_h_list"] = np.asarray(data["grad_h_list"][0:agent.completion_iter+1])
+
+        agent_colors = make_colors(list(range(0, len(agent_list))), "Set1")
 
         goal_switches_list = sorted(
             [(goal_id, k) for k, goal_id in agent.goal_switches.items()],
@@ -340,8 +345,8 @@ def generate_multi_agent_plots(agent_list, sim_data, goals, save=False, output_d
         )
 
         figs[agent.id] = {}
-        figs[agent.id]["controls"] = plot_controls_multi(trimmed_time, sim_data[agent.id]["V_list_dict"], CBF_array, goal_colors, u_list, agent)
-        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches_list, goal_colors, agent)
+        figs[agent.id]["controls"] = plot_controls_multi(trimmed_time, sim_data[agent.id]["V_list_dict"], sim_data[agent.id]["CBF_data_dict"], goal_colors, agent_colors, u_list, agent)
+        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, sim_data[agent.id]["CBF_data_dict"], D_list, trimmed_time, goal_switches_list, goal_colors, agent_colors, agent)
     
     if save:
 

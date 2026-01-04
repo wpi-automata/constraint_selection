@@ -48,7 +48,7 @@ class Agent(Entity):
     L_g_V: jnp.ndarray
     cos_sim: float
     goal_switches: dict[int, int]
-    cbf_list: list[float]
+    cbf_dict: dict[int, dict]
     logs: list[str]
     
     def __init__(self, id, dt, init_pos, dynamics, U_MAX, goal_dict,
@@ -72,7 +72,7 @@ class Agent(Entity):
         for goal_id in self.goal_dict.keys():
             self.goal_completion_dict[goal_id] = False                   
 
-        self.cbf_list = []                                              # list[dict[str, jnp.ndarray | int]]
+        self.cbf_dict = []                                              # list[dict[str, jnp.ndarray | int]]
                                                                         #   dict keys:
                                                                         #       id: int
                                                                         #       h: jnp.ndarray (scalar)
@@ -179,9 +179,9 @@ class Agent(Entity):
     def euclidean_distance(self, goal):
         return jnp.linalg.norm(self.pos - goal)
             
-    def get_cbf_list_arrays(self):
+    def get_cbf_arrays(self):
 
-        n = len(self.cbf_list)
+        n = len(self.cbf_dict)
 
         h_stack = None
         L_f_h_stack = None
@@ -190,17 +190,17 @@ class Agent(Entity):
         if n == 0:
             return h_stack, L_f_h_stack, L_g_h_stack
         
-        L_f_h_shape = self.cbf_list[0]['L_f_h'].shape
-        L_g_h_shape = self.cbf_list[0]['L_g_h'].shape
+        L_f_h_shape = ()
+        L_g_h_shape = (self.dynamics.g_matrix.shape[1], )
 
         h_stack = jnp.empty((n,))
         L_f_h_stack = jnp.empty((n,) + L_f_h_shape)
         L_g_h_stack = jnp.empty((n,) + L_g_h_shape)
         
-        for i, cbf_data in enumerate(self.cbf_list):
-            h_stack = h_stack.at[i].set(cbf_data['h'])
-            L_f_h_stack = L_f_h_stack.at[i].set(cbf_data['L_f_h'])
-            L_g_h_stack = L_g_h_stack.at[i].set(cbf_data['L_g_h'])
+        for i, data in enumerate(self.cbf_dict.values()):
+            h_stack = h_stack.at[i].set(data['h'])
+            L_f_h_stack = L_f_h_stack.at[i].set(data['L_f_h'])
+            L_g_h_stack = L_g_h_stack.at[i].set(data['L_g_h'])
         
         return h_stack, L_f_h_stack, L_g_h_stack
 

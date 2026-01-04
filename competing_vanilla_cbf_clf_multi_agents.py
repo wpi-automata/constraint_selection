@@ -44,9 +44,9 @@ def sim(sim_params, case):
 
     # Define list of CLFs
 
-    goal_assignments = [[0], [2]]
+    goal_assignments = [[0, 1], [2], [1, 2]]
     goals = [goal1, goal2, np.array([-1.0, -1.0])]
-    init_poses = [x_true, agent2_pos]
+    init_poses = [x_true, agent2_pos, np.array([-2.0, -2.0])]
 
     agent_list = []
 
@@ -65,38 +65,41 @@ def sim(sim_params, case):
         sim_data[agent.id] = {
             "traj": [],
             "V_list_dict": {},
-            "CBF": [],
+            "CBF_data_dict": {},
+            # "CBF": [],
             "grad_V_list": [],
-            "grad_h_list": [],
+            # "grad_h_list": [],
             "D_list": [],
             "u_list": [],
             "goal_completion_threshold": goal_completion_threshold
         }
 
+        for other_agent in agent_list:
+            if agent is not other_agent:
+                sim_data[agent.id]["CBF_data_dict"][other_agent.id] = {}
+                sim_data[agent.id]["CBF_data_dict"][other_agent.id]["h_list"] = []
+                sim_data[agent.id]["CBF_data_dict"][other_agent.id]["grad_h_list"] = []
+
         for goal_id in agent.goal_dict.keys():
-            sim_data[agent.id]["V_list_dict"][goal_id] = []
+            sim_data[agent.id]["V_list_dict"][goal_id] = []   
 
     gauss_scale_factor = 10
     solver = OSQP()
 
-    # TODO: MAKE SURE CODE SUPPORTS VARYING NUMBER OF GOALS BETWEEN AGENTS (EXAMPLE: AGENT 0 has 2 goals, agent 1 has 3 goals)
-    # TODO: ANIMATION: PLOT GOALS BASED ON GOAL IDs, NOT GOAL INDEX
-    # TODO: ACCOMODATE MULTIPLE CBF plotting
     # TODO: ACCOMODATE 1 AGENT (h_stack IS 0 WITH NO OTHER AGENT)    
     
     # TODO: FIX COS_SIM TRACKING ISSUE
     # TODO: ADD "NO_SWITCH" CONDITION
     # TODO: ADD BARRIER SWITCHING?
-
-    # TODO: TEST WITH THREE AGENTS
+    
     # TODO: ADD BATCH RANDOMIZATION BACK
     # TODO: ADD MILP-BASED GOAL ASSIGNMENT FOR AGENTS
     
     # -------------------------------------------------- Initialize agents --------------------------------------------------
 
     for agent in agent_list:
-            conflict_data, clf_dict, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
-            agent.cbf_list = cbf_list
+            conflict_data, clf_dict, cbf_dict = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
+            agent.cbf_dict = cbf_dict
             agent.clf_data_dict = clf_dict
             agent.update_current_clf(conflict_data, 0)
 
@@ -138,8 +141,6 @@ def sim(sim_params, case):
     
     # Simulation loop
     for k in tqdm(range(N), desc="Simulating"):
-        # ----------- Update Agent 0 -----------
-
         current_agent_pos = []
 
         for agent in agent_list:
@@ -147,23 +148,27 @@ def sim(sim_params, case):
                  u_opt = jnp.zeros(agent.U_MAX.shape)
             else:
                 # Update current clf
-                conflict_data, clf_data_list, cbf_list = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
-                agent.cbf_list = cbf_list
+                conflict_data, clf_data_list, cbf_dict = get_conflict_data(agent, agent_list, safe_radius, gauss_scale_factor)
+                agent.cbf_dict = cbf_dict
                 agent.clf_data_list = clf_data_list
                 agent.update_current_clf(conflict_data, k)
 
                 # Calculate control input
-                h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_list_arrays()
+                h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_arrays()
                 sol = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
                 u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
                 u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
 
+                for cbf_id, data in cbf_dict.items():
+                    sim_data[agent.id]["CBF_data_dict"][cbf_id]["h_list"].append(data["h"])
+                    sim_data[agent.id]["CBF_data_dict"][cbf_id]["grad_h_list"].append(data["grad_h"])
+
             sim_data[agent.id]["traj"].append(agent.pos)
-            sim_data[agent.id]["CBF"].append(cbf(agent_list[0].pos, agent_list[1].pos, safe_radius))
-            sim_data[agent.id]["grad_V_list"].append(agent.grad_V)
-            sim_data[agent.id]["grad_h_list"].append(cbf_list[0]["grad_h"])
-            sim_data[agent.id]["D_list"].append([agent.cos_sim, agent.cos_sim])
             sim_data[agent.id]["u_list"].append(u_opt)
+            # sim_data[agent.id]["CBF"].append(cbf(agent_list[0].pos, agent_list[1].pos, safe_radius))
+            sim_data[agent.id]["grad_V_list"].append(agent.grad_V)
+            # sim_data[agent.id]["grad_h_list"].append(cbf_list[0]["grad_h"])
+            sim_data[agent.id]["D_list"].append([agent.cos_sim, agent.cos_sim])
 
             for goal_id, func in agent.goal_dict.items():
                 sim_data[agent.id]["V_list_dict"][goal_id].append(func(agent.pos))
