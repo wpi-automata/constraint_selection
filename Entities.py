@@ -52,7 +52,8 @@ class Agent(Entity):
     logs: list[str]
     
     def __init__(self, id, dt, init_pos, dynamics, U_MAX, goal_dict,
-                 min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold):
+                 min_dwell_time_threshold, similarity_angle_threshold,
+                 goal_completion_threshold, cbf_threshold, case):
         
         super().__init__(init_pos, dynamics, U_MAX)
         
@@ -97,8 +98,10 @@ class Agent(Entity):
         self.min_dwell_time_threshold = min_dwell_time_threshold        # float
         self.similarity_angle_threshold = similarity_angle_threshold    # float 
         self.goal_completion_threshold = goal_completion_threshold      # float
+        self.cbf_threshold = cbf_threshold
         self.last_switch_time = -min_dwell_time_threshold               # To be able to initialize and switch at T = 0
 
+        self.case = case
         self.completion_iter = jnp.inf
         
 
@@ -116,7 +119,7 @@ class Agent(Entity):
         ])
 
     def update_current_clf(self, conflict_dict, k):
-        ### 1. Update goal_completion_dict
+        # 1. Update goal_completion_dict
         for clf_id in conflict_dict.keys():
             if self.goal_completion_dict[clf_id] == False:
                 goal = jnp.asarray(self.goal_dict[clf_id].keywords["goal"])
@@ -124,7 +127,7 @@ class Agent(Entity):
                     self.goal_completion_dict[clf_id] = True
                     self.logs.append(f"[Goal Completion] Agent {self.id} reached goal {clf_id} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
     
-        ### 2. Filter "complete" candidates 
+        # 2. Filter "complete" candidates 
         candidate_CLFs_dict = {}
         
         for clf_id, value in conflict_dict.items():
@@ -137,9 +140,12 @@ class Agent(Entity):
                 self.logs.append(f"[Completion] Agent {self.id} completed all goals at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
             return # All goals completed, nothing to change
         
+        # 3. Set values based on selected candidates: 
+        best_clf_id = None
         min_cos = None
 
         valid_CLFs = {}
+
         for clf_id, clf_data in candidate_CLFs_dict.items():
             cos_vals = list(clf_data["cos_sim_dict"].values())
             min_cos = min(cos_vals)
@@ -148,31 +154,49 @@ class Agent(Entity):
             if min_cos <= 1 - self.similarity_angle_threshold:
                 valid_CLFs[clf_id] = min_cos
 
-        ### 4. Set values based on selected candidate: 
-        best_clf_id = None
-
         if not len(valid_CLFs) == 0: # No candidate CLF found, probably only 1 goal left that is conflicted
             best_clf_id = min(valid_CLFs, key=valid_CLFs.get)
 
+        if self.case == "no_switch" and self.initialized: # switch only if initialized (otherwise self.current_clf will be None)
+            # Don't switch goal if current is not complete
+            if  not self.goal_completion_dict[self.current_clf]:
+                best_clf_id = self.current_clf
+            else:
+                best_clf_id = list(candidate_CLFs_dict.keys())[0] # JUST PICK THE FIRST CLF: NOT SURE IF THIS IS THE CLOSEST CLF, OR THE FIRST CLF IN THE ORDER OF CLFs TO BE COMPLETED
+
         # Switch if current option is not the best
         if best_clf_id is not None and self.current_clf != best_clf_id:
-            if k*self.dt - self.last_switch_time >= self.min_dwell_time_threshold:
+
+            if not self.initialized:
+                self.initialized = True
+                self.logs.append(f"Agent {self.id} initialized with goal {self.current_clf}")
 
                 self.current_clf = best_clf_id
-
-                if not self.initialized:
-                    self.initialized = True
-                    self.logs.append(f"Agent {self.id} initialized with goal {self.current_clf}")
-                else:
-                    self.logs.append(f"[Switch] Agent {self.id} switched to goal {best_clf_id} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                
                 self.goal_switches[k] = self.current_clf
-
                 self.V = candidate_CLFs_dict[best_clf_id]["V"]
                 self.L_f_V = candidate_CLFs_dict[best_clf_id]["L_f_V"]
                 self.L_g_V = candidate_CLFs_dict[best_clf_id]["L_g_V"]
                 self.grad_V = candidate_CLFs_dict[best_clf_id]["grad_V"]
                 self.cos_sim = min_cos
                 self.last_switch_time = k*self.dt
+
+            else:
+
+                time_condition = k*self.dt - self.last_switch_time >= self.min_dwell_time_threshold
+
+                if time_condition is True:
+
+                    self.logs.append(f"[Switch] Agent {self.id} switched to goal {best_clf_id} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                    
+                    self.current_clf = best_clf_id
+                    self.goal_switches[k] = self.current_clf
+                    self.V = candidate_CLFs_dict[best_clf_id]["V"]
+                    self.L_f_V = candidate_CLFs_dict[best_clf_id]["L_f_V"]
+                    self.L_g_V = candidate_CLFs_dict[best_clf_id]["L_g_V"]
+                    self.grad_V = candidate_CLFs_dict[best_clf_id]["grad_V"]
+                    self.cos_sim = min_cos
+                    self.last_switch_time = k*self.dt
         else: # Just update current clf data
             self.V = candidate_CLFs_dict[best_clf_id]["V"]
             self.L_f_V = candidate_CLFs_dict[best_clf_id]["L_f_V"]

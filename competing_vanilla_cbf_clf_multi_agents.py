@@ -54,7 +54,7 @@ def sim(sim_params, case):
         for goal_id in goal_assignments[i]:
             agent_goal_dict[goal_id+1] = partial(clf, goal=goals[goal_id])
 
-        agent_list.append(Agent(i, dt, init_pose, dynamics, U_MAX, agent_goal_dict, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold))
+        agent_list.append(Agent(i, dt, init_pose, dynamics, U_MAX, agent_goal_dict, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold, cbf_threshold, case))
 
     logs = []
     sim_data = {}
