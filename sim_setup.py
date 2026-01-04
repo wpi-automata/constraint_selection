@@ -188,7 +188,7 @@ def randomized_multi_agent_sim_params(seed=None):
     safe_radius = 0.1
     clf_gain = 10.0
     cbf_gain = 1.0
-    U_MAX = 0.01*jnp.array([1.0, 1.0])
+    U_MAX = 0.5*jnp.array([1.0, 1.0])
     m = len(U_MAX)
     var_dim = m + 1
 
@@ -201,10 +201,10 @@ def randomized_multi_agent_sim_params(seed=None):
     similarity_angle_threshold = 0.1
     u_opt = np.zeros(2)
 
-    num_agents = 4
-    num_goals = 8
+    num_agents = 3
+    num_goals = 3
 
-    pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-4.0, high=4.0,
+    pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-3.0, high=3.0,
                                                num_agents = num_agents, num_goals = num_goals) # This function will automatically use the seed defined above
 
     agent_pts = pts[:num_agents]

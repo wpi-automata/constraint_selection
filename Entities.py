@@ -169,9 +169,10 @@ class Agent(Entity):
 
             if not self.initialized:
                 self.initialized = True
-                self.logs.append(f"Agent {self.id} initialized with goal {self.current_clf}")
 
                 self.current_clf = best_clf_id
+                
+                self.logs.append(f"Agent {self.id} initialized with goal {self.current_clf}")
                 
                 self.goal_switches[k] = self.current_clf
                 self.V = candidate_CLFs_dict[best_clf_id]["V"]
