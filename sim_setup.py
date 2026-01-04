@@ -4,6 +4,9 @@ import numpy as np
 import random
 import jax.numpy as jnp
 
+
+
+
 def point_to_line_dist(P, A, B):
     # A, B, P are (2,)
     AB = B - A
@@ -130,6 +133,109 @@ def randomized_sim_params(seed=None):
         "goal2": goal2,
         "obstacle": obstacle,
         "conflict": conflict
+    }
+
+    return randomized_params
+
+def random_unique_points_multi(min_dist, max_dist, low, high, num_agents, num_goals):
+    """
+    Returns 2D points (4x2 np.array) that are unique and separated by min distances.
+
+    Args:
+        min_dist (float, optional): Minimum distance between each point pair.
+        low (float, optional): Lowest x/y value.
+        high (float, optional): Highest x/y value.
+        num_agents(int): number of agents
+        num_goals(int): number of goals
+
+    Returns:
+        np.array: 4x2 array, each row corresponds to a point.
+    """
+
+    while True:
+        pts = np.random.uniform(low, high, size=(num_agents + num_goals, 2))
+
+        diff = (pts[:, np.newaxis, :] - pts[np.newaxis, :, :])
+        diff_squared_sum = (diff**2).sum(axis=2)
+        d2 = np.sqrt(diff_squared_sum)
+
+        # --- enforce min_dist for all distinct pairs ---
+        np.fill_diagonal(d2, np.inf)          # ignore self distances (0)
+        if np.all(d2 >= min_dist):
+            return pts
+        
+def random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent=4):
+    """
+    num_goals → interpreted as goal indices 0, 1, ..., num_goals-1
+    size=goals_per_agent → pick 4 goals
+    replace=False → No duplicates within the same agent (guarantees each agent gets distinct goals)"""
+
+    return [
+        list(np.random.choice(num_goals, size=goals_per_agent, replace=False))
+        for _ in range(num_agents)
+    ]
+
+def randomized_multi_agent_sim_params(seed=None):
+
+    if seed is not None:
+        np.random.seed(seed)
+        random.seed(seed)
+
+    # --- Simulation parameters ---
+    dt = 0.1
+    N = 500
+    clf_slack_penalty = 1.0
+    safe_radius = 0.1
+    clf_gain = 10.0
+    cbf_gain = 1.0
+    U_MAX = 0.01*jnp.array([1.0, 1.0])
+    m = len(U_MAX)
+    var_dim = m + 1
+
+    dynamics = SimpleDynamics()
+
+    # --- Thresholds ---
+    min_dwell_time_threshold = 4.0
+    cbf_threshold = 0.00025
+    goal_completion_threshold = 0.25 # When using euclidean-based goal completion
+    similarity_angle_threshold = 0.1
+    u_opt = np.zeros(2)
+
+    num_agents = 4
+    num_goals = 8
+
+    pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-4.0, high=4.0,
+                                               num_agents = num_agents, num_goals = num_goals) # This function will automatically use the seed defined above
+
+    agent_pts = pts[:num_agents]
+    goal_pts  = pts[num_agents:]
+
+    goal_assignments = random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent = 4)
+
+    # construct automatically
+    init_poses = [agent_pts[i] for i in range(len(agent_pts))]
+    goals = [goal_pts[i] for i in range(len(goal_pts))]
+
+    # --- Pack everything ---
+    randomized_params = {
+        "dt": dt,
+        "N": N,
+        "clf_slack_penalty": clf_slack_penalty,
+        "safe_radius": safe_radius,
+        "clf_gain": clf_gain,
+        "cbf_gain": cbf_gain,
+        "U_MAX": U_MAX,
+        "var_dim": var_dim,
+        "dynamics": dynamics,
+        "safe_radius": safe_radius,
+        "min_dwell_time_threshold": min_dwell_time_threshold,
+        "cbf_threshold": cbf_threshold,
+        "goal_completion_threshold": goal_completion_threshold,
+        "similarity_angle_threshold": similarity_angle_threshold,
+        "u_opt": u_opt,
+        "init_poses": init_poses,
+        "goals": goals,
+        "goal_assignments": goal_assignments
     }
 
     return randomized_params

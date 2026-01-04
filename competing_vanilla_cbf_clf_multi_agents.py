@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 from tqdm import tqdm
 from functools import partial
@@ -21,30 +23,31 @@ def sim(sim_params, case):
 
     (
         dt, N, clf_slack_penalty, safe_radius,
-        clf_gain, cbf_gain, U_MAX, m, var_dim,
+        clf_gain, cbf_gain, U_MAX, var_dim,
         dynamics,
-        min_dwell_time_threshold, last_switch_time,
+        min_dwell_time_threshold,
         cbf_threshold, goal_completion_threshold,
-        similarity_angle_threshold,
-        x_true, u_opt, goal1, goal2, agent2_pos
+        similarity_angle_threshold, u_opt,
+        init_poses, goals, goal_assignments
+
     ) = (
         sim_params["dt"], sim_params["N"],
         sim_params["clf_slack_penalty"], sim_params["safe_radius"],
         sim_params["clf_gain"], sim_params["cbf_gain"],
-        sim_params["U_MAX"], sim_params["m"], sim_params["var_dim"],
+        sim_params["U_MAX"], sim_params["var_dim"],
         sim_params["dynamics"],
-        sim_params["min_dwell_time_threshold"], sim_params["last_switch_time"],
+        sim_params["min_dwell_time_threshold"],
         sim_params["cbf_threshold"], sim_params["goal_completion_threshold"],
-        sim_params["similarity_angle_threshold"],
-        sim_params["x_true"], sim_params["u_opt"],
-        sim_params["goal1"], sim_params["goal2"], sim_params["obstacle"],
+        sim_params["similarity_angle_threshold"], sim_params["u_opt"],
+        sim_params["init_poses"], sim_params["goals"],
+        sim_params["goal_assignments"]
     )
 
     # Define list of CLFs
 
-    goal_assignments = [[0, 2], [1]]#, [1, 2]]
-    goals = [goal1, goal2, np.array([-1.0, -1.0])]
-    init_poses = [x_true, agent2_pos]#, np.array([-2.0, -2.0])]
+    # goal_assignments = [[0, 2], [1]]#, [1, 2]]
+    # goals = [goal1, goal2, np.array([-1.0, -1.0])]
+    # init_poses = [x_true, agent2_pos]#, np.array([-2.0, -2.0])]
 
     agent_list = []
 
@@ -89,7 +92,6 @@ def sim(sim_params, case):
     # TODO: CHECK IF CHANGING COS-SIM SWITCHING LOGIC TO ACCOUNT FOR WORST-CASE CONFLICT IS NEEDED - RIGHT NOW IT WORKS BASED ON BEST-CASE SCENARIO FOR ANY GOAL-OBS PAIR
     # TODO: ACCOMODATE 1 AGENT (h_stack IS 0 WITH NO OTHER AGENT)    
     
-    # TODO: ADD "NO_SWITCH" CONDITION
     # TODO: ADD BARRIER SWITCHING?
 
     # TODO: ADD BATCH RANDOMIZATION BACK
@@ -204,12 +206,44 @@ def sim(sim_params, case):
 
     return agent_list, sim_data, goals, logs, anim
 
+def batch(N=3, case="cos_sim"):
+    base_dir = os.path.join(os.getcwd(), "Results")
+    os.makedirs(base_dir, exist_ok=True)
+
+    save = True
+
+    # tqdm progress bar over all experiments
+    for i in tqdm(range(N), desc="Randomized experiments", unit="exp"):
+        
+        sim_params = randomized_multi_agent_sim_params(i)
+        agent_list, sim_data, goals, logs, anim = sim(sim_params, case)
+
+        # Prepare output folder
+        exp_dir = os.path.join(base_dir, "batch", case, str(i))
+        os.makedirs(exp_dir, exist_ok=True)
+
+        # Generate and save logs and plots
+        sim_info(sim_params, logs, save, output_dir=exp_dir)
+        animate(anim, f"multi_competing_agents_traj_{case}", save, output_dir=exp_dir)
+        generate_multi_agent_plots(agent_list, sim_data, goals, save, output_dir=exp_dir)
+
+        tqdm.write(f"Saved results for experiment {i} → {exp_dir}")
+
+    print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
+
 def main(case, save=False):
-    sim_params = fixed_sim_params()
+    sim_params = randomized_multi_agent_sim_params(0)
     agent_list, sim_data, goals, logs, anim = sim(sim_params, case)
     sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
     generate_multi_agent_plots(agent_list, sim_data, goals, save)
 
 if __name__ == "__main__":
+    RUN_BATCH = True   # set False to run single experiment
+
+    if RUN_BATCH:
+        for case in ["no_switch", "cos_sim"]:
+            print(f"------- Case ------- {case}")
+            batch(N=3, case=case) # no_switch, barrier, cos_sim, mixed
+    else:
         main(case = "cos_sim", save=False)
