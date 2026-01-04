@@ -10,15 +10,23 @@ def combine_conflict_data(agent: Agent, clf_dict, cbf_data_dict, gauss_scale_fac
       {"D": D_ij, "V": V_i, "clf_id": <from clf_list>, "cbf_id": <from cbf_list>}
     where each entry corresponds to a (CLF_i, CBF_j) pair.
     """
-    dv_list = []
+    conflict_dict = {}
 
     for goal_id, data in clf_dict.items():
+
+        conflict_dict[goal_id] = {}
         
-        clf_id = goal_id
         V = data["V"]
         L_f_V = data["L_f_V"]
         L_g_V = data["L_g_V"]
         grad_V = data["grad_V"]
+
+        conflict_dict[goal_id]["V"] = V
+        conflict_dict[goal_id]["L_f_V"] = L_f_V
+        conflict_dict[goal_id]["L_g_V"] = L_g_V
+        conflict_dict[goal_id]["grad_V"] = grad_V
+
+        conflict_dict[goal_id]["cos_sim_dict"] = {}
     
         for CBF_id, data in cbf_data_dict.items():
             h = data["h"]
@@ -29,12 +37,12 @@ def combine_conflict_data(agent: Agent, clf_dict, cbf_data_dict, gauss_scale_fac
                 * norm.pdf(h, loc=0.0, scale=gauss_scale_factor * 0.4)
                 * signed_prox_func_grad_based(agent.pos, grad_V, grad_h)
             )
-            
-            dv_list.append({"D": D, "V": V, "L_f_V": L_f_V, "L_g_V": L_g_V, "clf_id": clf_id, "cbf_id": CBF_id, "grad_V": grad_V})
 
-    return dv_list
+            conflict_dict[goal_id]["cos_sim_dict"][CBF_id] = D
 
-def get_conflict_data(agent: Agent, agent_list: list[Agent], safe_radius: float, gauss_scale_factor: float):
+    return conflict_dict
+
+def get_conflict_dict(agent: Agent, agent_list: list[Agent], safe_radius: float, gauss_scale_factor: float):
 
     # Get CLF value and grad for each goal
     clf_dict = {} # V, its grads and its lie derivatives for clfs corresponding to all goals
@@ -50,6 +58,6 @@ def get_conflict_data(agent: Agent, agent_list: list[Agent], safe_radius: float,
             h, grad_h, L_f_h, L_g_h = agent.eval_func(agent.pos, cbf_func)
             cbf_dict[other_agent.id] =  {"h": h, "grad_h": grad_h, "L_f_h": L_f_h, "L_g_h": L_g_h}
 
-    conflict_list = combine_conflict_data(agent, clf_dict, cbf_dict, gauss_scale_factor)
+    conflict_dict = combine_conflict_data(agent, clf_dict, cbf_dict, gauss_scale_factor)
 
-    return conflict_list, clf_dict, cbf_dict
+    return conflict_dict, clf_dict, cbf_dict

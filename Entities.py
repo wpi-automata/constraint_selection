@@ -115,61 +115,69 @@ class Agent(Entity):
             f"goal_completion_dict: {self.goal_completion_dict}"
         ])
 
-    def update_current_clf(self, conflict_data, k):
+    def update_current_clf(self, conflict_dict, k):
         ### 1. Update goal_completion_dict
-        for item in conflict_data:
-            if self.goal_completion_dict[item["clf_id"]] == False:
-                goal = jnp.asarray(self.goal_dict[item["clf_id"]].keywords["goal"])
+        for clf_id in conflict_dict.keys():
+            if self.goal_completion_dict[clf_id] == False:
+                goal = jnp.asarray(self.goal_dict[clf_id].keywords["goal"])
                 if self.euclidean_distance(goal) <= self.goal_completion_threshold:
-                    self.goal_completion_dict[item["clf_id"]] = True
-                    self.logs.append(f"[Goal Completion] Agent {self.id} reached goal {item['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                    self.goal_completion_dict[clf_id] = True
+                    self.logs.append(f"[Goal Completion] Agent {self.id} reached goal {clf_id} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
     
         ### 2. Filter "complete" candidates 
-        candidate_CLFs = [
-            item for item in conflict_data
-            if not self.goal_completion_dict[item["clf_id"]]
-        ]
+        candidate_CLFs_dict = {}
+        
+        for clf_id, value in conflict_dict.items():
+            if not self.goal_completion_dict[clf_id]:
+                candidate_CLFs_dict[clf_id] = value
 
-        if not candidate_CLFs:
+        if not candidate_CLFs_dict:
             if self.completion_iter == jnp.inf:
                 self.completion_iter = k
                 self.logs.append(f"[Completion] Agent {self.id} completed all goals at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
             return # All goals completed, nothing to change
         
-        ### 3. Select lowest-conflict CLF
-        sorted_candidate_CLFs = [c for c in candidate_CLFs if float(c["D"]) <= 1 - self.similarity_angle_threshold]
+        min_cos = None
 
-        best = None
+        valid_CLFs = {}
+        for clf_id, clf_data in candidate_CLFs_dict.items():
+            cos_vals = list(clf_data["cos_sim_dict"].values())
+            min_cos = min(cos_vals)
+
+            # If mininum cos_sim value in this list does not meet the requirement, then no cos_sim value will.
+            if min_cos <= 1 - self.similarity_angle_threshold:
+                valid_CLFs[clf_id] = min_cos
 
         ### 4. Set values based on selected candidate: 
-        if not len(sorted_candidate_CLFs) == 0: # No candidate CLF found, probably only 1 goal left that is conflicted
-            best = min(sorted_candidate_CLFs, key=lambda c: float(c["D"]))
+        best_clf_id = None
+
+        if not len(valid_CLFs) == 0: # No candidate CLF found, probably only 1 goal left that is conflicted
+            best_clf_id = min(valid_CLFs, key=valid_CLFs.get)
 
         # Switch if current option is not the best
-        if best is not None and self.current_clf != best["clf_id"]:
+        if best_clf_id is not None and self.current_clf != best_clf_id:
             if k*self.dt - self.last_switch_time >= self.min_dwell_time_threshold:
 
-                self.current_clf = best["clf_id"]
+                self.current_clf = best_clf_id
 
                 if not self.initialized:
                     self.initialized = True
-                    self.logs.append(f"Agent {self.id} initialized with goal {best['clf_id']}")
+                    self.logs.append(f"Agent {self.id} initialized with goal {self.current_clf}")
                 else:
-                    self.logs.append(f"[Switch] Agent {self.id} switched to goal {best['clf_id']} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                    self.logs.append(f"[Switch] Agent {self.id} switched to goal {best_clf_id} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
                 self.goal_switches[k] = self.current_clf
 
-                self.V = best["V"]
-                self.L_f_V = best["L_f_V"]
-                self.L_g_V = best["L_g_V"]
-                self.grad_V = best["grad_V"]
-                self.cos_sim = float(best["D"])
+                self.V = candidate_CLFs_dict[best_clf_id]["V"]
+                self.L_f_V = candidate_CLFs_dict[best_clf_id]["L_f_V"]
+                self.L_g_V = candidate_CLFs_dict[best_clf_id]["L_g_V"]
+                self.grad_V = candidate_CLFs_dict[best_clf_id]["grad_V"]
+                self.cos_sim = min_cos
                 self.last_switch_time = k*self.dt
         else: # Just update current clf data
-            self.V = self.clf_data_list[self.current_clf]["V"]
-            self.L_f_V = self.clf_data_list[self.current_clf]["L_f_V"]
-            self.L_g_V = self.clf_data_list[self.current_clf]["L_g_V"]
-            self.grad_V = self.clf_data_list[self.current_clf]["grad_V"] 
-            # self.cos_sim # FIGURE OUT HOW TO UPDATE THIS!
+            self.V = candidate_CLFs_dict[best_clf_id]["V"]
+            self.L_f_V = candidate_CLFs_dict[best_clf_id]["L_f_V"]
+            self.L_g_V = candidate_CLFs_dict[best_clf_id]["L_g_V"]
+            self.grad_V = candidate_CLFs_dict[best_clf_id]["grad_V"] 
 
         if self.V < self.lowest_CLF_value:
             self.lowest_CLF_value = self.V 

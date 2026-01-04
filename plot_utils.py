@@ -191,25 +191,13 @@ def plot_controls_multi(trimmed_time, V_list_dict, CBF_list_dict, goal_colors, a
 
     return fig
 
-def plot_gradients_D(grad_V_list, CBF_list_dict, D_list, trimmed_time, goal_switches, goal_colors, agent_colors, agent = None):
+def plot_gradients_D(grad_V_list, CBF_list_dict, cos_sim_dict, trimmed_time, goal_switches, goal_colors, agent_colors, agent = None):
     
     grad_V_array = np.array(grad_V_list)
-    D_array = np.array(D_list)  # scalar list → 1D array
 
     # Create 3 vertically stacked plots
     fig_gv, axs_gv = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
     ax_gradh, ax_gradV, ax_D = axs_gv
-
-    # # # --- Plot ∇h(x) components ---
-    # for i, (goal_id, start_idx) in enumerate(goal_switches):
-    #     color = goal_colors.get(goal_id, "gray")
-    #     end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(trimmed_time) - 1
-    #     t_seg = trimmed_time[start_idx:end_idx + 1]
-    #     gradh_seg = grad_h_array[start_idx:end_idx + 1]
-    #     ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x" if i == 0 else "")
-        
-    #     if gradh_seg.shape[1] > 1:
-    #         ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂y" if i == 0 else "")
 
     for CBF_id, data in CBF_list_dict.items():
         ax_gradh.plot(trimmed_time, data["grad_h_list"][:, 0], linestyle="-", label=f"CBF {CBF_id} | ∂h/∂x", color=agent_colors[CBF_id])
@@ -242,14 +230,9 @@ def plot_gradients_D(grad_V_list, CBF_list_dict, D_list, trimmed_time, goal_swit
     ax_gradV.legend(loc="best")
 
     # --- Plot D_list (scalar) ---
-    n_clfs = D_array.shape[1] if D_array.ndim > 1 else 1
 
-    clf_ids = list(goal_colors.keys())
-    clf_colors = [goal_colors[cid] for cid in clf_ids[:n_clfs]]
-
-    for j in range(n_clfs):
-        color = clf_colors[j % len(clf_colors)]
-        ax_D.plot(trimmed_time, D_array[:, j], color=color, linewidth=1.8, label=f"D({j+1})")
+    for key, arr in cos_sim_dict.items():
+        ax_D.plot(trimmed_time, arr, linewidth=1.8, label=key)
 
     ax_D.set_title("Cos similarity angle per CLF over time")
     ax_D.set_xlabel("Time (s)")
@@ -324,11 +307,8 @@ def generate_multi_agent_plots(agent_list, sim_data, goals, save=False, output_d
 
     for agent in agent_list:
         trimmed_time = np.arange(agent.completion_iter+1) * agent.dt
-        # CBF_array = np.asarray(sim_data[agent.id]["CBF"][0:agent.completion_iter+1])
         u_list = np.asarray(sim_data[agent.id]["u_list"][0:agent.completion_iter+1])
         grad_V_list = np.asarray(sim_data[agent.id]["grad_V_list"][0:agent.completion_iter+1])
-        # grad_h_list = np.asarray(sim_data[agent.id]["grad_h_list"][0:agent.completion_iter+1])
-        D_list = np.asarray(sim_data[agent.id]["D_list"][0:agent.completion_iter+1])
 
         for goal_id, V_list in sim_data[agent.id]["V_list_dict"].items():
             sim_data[agent.id]["V_list_dict"][goal_id] = np.asarray(V_list[0:agent.completion_iter+1])
@@ -344,9 +324,12 @@ def generate_multi_agent_plots(agent_list, sim_data, goals, save=False, output_d
             key=lambda x: x[1]  # sort by k
         )
 
+        for key, value in sim_data[agent.id]["cos_sim_dict"].items():
+            sim_data[agent.id]["cos_sim_dict"][key] = np.asarray(value)
+
         figs[agent.id] = {}
         figs[agent.id]["controls"] = plot_controls_multi(trimmed_time, sim_data[agent.id]["V_list_dict"], sim_data[agent.id]["CBF_data_dict"], goal_colors, agent_colors, u_list, agent)
-        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, sim_data[agent.id]["CBF_data_dict"], D_list, trimmed_time, goal_switches_list, goal_colors, agent_colors, agent)
+        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, sim_data[agent.id]["CBF_data_dict"], sim_data[agent.id]["cos_sim_dict"], trimmed_time, goal_switches_list, goal_colors, agent_colors, agent)
     
     if save:
 
@@ -792,7 +775,7 @@ def animate_multi_agents(
         color = colors[i]
         circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
         ax.add_patch(circle)
-        ax.text(gx, gy, str(i), color="black", fontsize=10,
+        ax.text(gx, gy, str(i+1), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")
 
     artist_list = []
