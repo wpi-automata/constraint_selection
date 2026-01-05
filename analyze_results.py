@@ -294,14 +294,41 @@ def extract_completion_times(parent_dir, cases):
 
     return results
 
+def print_sim_completion_iters(base_folder, case_name, max_i):
+    """
+    Looks for:
+    base_folder/case_name/i/sim_log.txt
+    and extracts the completion iteration k.
+    """
+    pattern = re.compile(r"\[Sim Completion\]\s+at k\s*=\s*([\d\.]+)")
+
+    for i in range(max_i):
+        log_path = os.path.join(base_folder, case_name, str(i), "sim_log.txt")
+
+        if not os.path.isfile(log_path):
+            print(f"[{i}] sim_log.txt not found")
+            continue
+
+        with open(log_path, "r") as f:
+            content = f.read()
+
+        match = pattern.search(content)
+        if match:
+            k = match.group(1)
+            print(f"[{i}] Sim completed at k = {k}")
+        else:
+            print(f"[{i}] Sim completion not found")
+
 
 if __name__ == "__main__":
     parent = str(Path.home() / "Projects/automata_lab/constraint_selection/Results/batch")
-    cases = ["no_switch", "barrier", "cos_sim", "mixed"]
+    # cases = ["no_switch", "barrier", "cos_sim", "mixed"]
     
-    time_results = extract_completion_times(parent, cases)
-    distance_conflict_results = analyze_conflicts(parent, cases)
-    longest_shortest_results = longest_shortest_runs(time_results)
-    aligned_time_results = get_valid_runs(time_results)
+    # time_results = extract_completion_times(parent, cases)
+    # distance_conflict_results = analyze_conflicts(parent, cases)
+    # longest_shortest_results = longest_shortest_runs(time_results)
+    # aligned_time_results = get_valid_runs(time_results)
 
-    plot_completion_times(aligned_time_results)
+    # plot_completion_times(aligned_time_results)
+
+    print_sim_completion_iters(parent, "cos_sim", 25)
