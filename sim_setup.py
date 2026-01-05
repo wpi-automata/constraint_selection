@@ -4,9 +4,6 @@ import numpy as np
 import random
 import jax.numpy as jnp
 
-
-
-
 def point_to_line_dist(P, A, B):
     # A, B, P are (2,)
     AB = B - A
@@ -239,6 +236,69 @@ def randomized_multi_agent_sim_params(seed=None):
     }
 
     return randomized_params
+
+def fixed_multi_sim_params():
+     # --- Simulation parameters ---
+    dt = 0.01
+    N = 1000
+    clf_slack_penalty = 1.0
+    safe_radius = 0.25
+    clf_gain = 10.0
+    cbf_gain = 5.0
+    U_MAX = 10.0*jnp.array([1.0, 1.0])
+    m = len(U_MAX)
+    var_dim = m + 1
+
+    dynamics = SimpleDynamics()
+
+    # --- Thresholds ---
+    min_dwell_time_threshold = 0.8*dt
+    last_switch_time = -min_dwell_time_threshold
+    cbf_threshold = 0.5 # 0.00025
+    clf_completion_threshold = 0.01 # When using CLF-value based goal completion
+    goal_completion_threshold = 0.25 # When using euclidean-based goal completion
+    similarity_angle_threshold = 0.1
+
+    # --- Initial and environment states ---
+
+    goals = [np.array([-1.0, 2.0]),
+             np.array([1.0, 0.0])]
+
+    init_poses = [np.array([-1.0, -0.5]),
+                  np.array([-1.25, 2.25]),
+                  np.array([-0.75, 2.25])]
+    
+    goal_assignments = [[0, 1],
+                        [0],
+                        [0]]
+
+    u_opt = np.zeros(2)
+
+    # --- Wrap everything ---
+    sim_params = {
+        "dt": dt,
+        "N": N,
+        "clf_slack_penalty": clf_slack_penalty,
+        "safe_radius": safe_radius,
+        "clf_gain": clf_gain,
+        "cbf_gain": cbf_gain,
+        "U_MAX": U_MAX,
+        "m": m,
+        "var_dim": var_dim,
+        "dynamics": dynamics,
+        "min_dwell_time_threshold": min_dwell_time_threshold,
+        "last_switch_time": last_switch_time,
+        "cbf_threshold": cbf_threshold,
+        "clf_completion_threshold": clf_completion_threshold,
+        "goal_completion_threshold": goal_completion_threshold,
+        "similarity_angle_threshold": similarity_angle_threshold,
+        "u_opt": u_opt,
+        "init_poses": init_poses,
+        "goals": goals,
+        "goal_assignments": goal_assignments
+    }
+
+    return sim_params
 
 def fixed_sim_params():
     # --- Simulation parameters ---

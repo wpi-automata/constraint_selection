@@ -237,14 +237,14 @@ def batch(N=3, case="cos_sim"):
     print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
 
 def main(case, save=False):
-    sim_params = randomized_multi_agent_sim_params(0)
+    sim_params = fixed_multi_sim_params()
     agent_list, sim_data, goals, logs, anim = sim(sim_params, case)
     sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
     generate_multi_agent_plots(agent_list, sim_data, goals, save)
 
 if __name__ == "__main__":
-    RUN_BATCH = True   # set False to run single experiment
+    RUN_BATCH = True  # set False to run single experiment
 
     if RUN_BATCH:
         for case in ["cos_sim"]:
