@@ -17,6 +17,8 @@ from sim_utils import *
 
 from Entities import Agent
 
+import matplotlib
+
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
 def sim(sim_params, case):
@@ -141,6 +143,8 @@ def sim(sim_params, case):
     # solve_qp_cpu = solve_qp
     # -------------------------------------------------- Sim Loop -----------------------------------------------------------
     
+    completion_iter = -1
+
     # Simulation loop
     for k in tqdm(range(N), desc="Simulating"):
         current_agent_pos = []
@@ -188,6 +192,7 @@ def sim(sim_params, case):
             experiment_complete = experiment_complete and all(agent.goal_completion_dict.values()) # check if all goals for this agent have been reached
             
         if experiment_complete:
+            completion_iter = k
             break
 
     # Combine logs for all agents
@@ -196,8 +201,7 @@ def sim(sim_params, case):
             agent.completion_iter = N - 1
         logs = logs + agent.logs
 
-    print(f"Agent 0 lowest clf {agent_list[0].lowest_CLF_id} at : {agent_list[0].lowest_CLF_value} and x = {agent_list[0].lowest_CLF_pos}")
-    print(f"Agent 1 lowest clf {agent_list[1].lowest_CLF_id} at : {agent_list[1].lowest_CLF_value} and x = {agent_list[1].lowest_CLF_pos}")
+    logs.append(f"[Sim Completion] at k = {completion_iter}")
 
     _, _, anim = animate_multi_agents(agent_list,
                                           goals,
@@ -211,6 +215,7 @@ def batch(N=3, case="cos_sim"):
     os.makedirs(base_dir, exist_ok=True)
 
     save = True
+    matplotlib.use("Agg") # Non-interactive
 
     # tqdm progress bar over all experiments
     for i in tqdm(range(N), desc="Randomized experiments", unit="exp"):
@@ -242,8 +247,8 @@ if __name__ == "__main__":
     RUN_BATCH = True   # set False to run single experiment
 
     if RUN_BATCH:
-        for case in ["no_switch", "cos_sim"]:
+        for case in ["cos_sim"]:
             print(f"------- Case ------- {case}")
-            batch(N=3, case=case) # no_switch, barrier, cos_sim, mixed
+            batch(N=25, case=case) # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim", save=False)

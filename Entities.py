@@ -156,6 +156,8 @@ class Agent(Entity):
 
         if not len(valid_CLFs) == 0: # No candidate CLF found, probably only 1 goal left that is conflicted
             best_clf_id = min(valid_CLFs, key=valid_CLFs.get)
+        else:
+            best_clf_id = list(candidate_CLFs_dict.keys())[0]
 
         if self.case == "no_switch" and self.initialized: # switch only if initialized (otherwise self.current_clf will be None)
             # Don't switch goal if current is not complete
@@ -199,10 +201,10 @@ class Agent(Entity):
                     self.cos_sim = min_cos
                     self.last_switch_time = k*self.dt
         else: # Just update current clf data
-            self.V = candidate_CLFs_dict[best_clf_id]["V"]
-            self.L_f_V = candidate_CLFs_dict[best_clf_id]["L_f_V"]
-            self.L_g_V = candidate_CLFs_dict[best_clf_id]["L_g_V"]
-            self.grad_V = candidate_CLFs_dict[best_clf_id]["grad_V"] 
+            self.V = candidate_CLFs_dict[self.current_clf]["V"]
+            self.L_f_V = candidate_CLFs_dict[self.current_clf]["L_f_V"]
+            self.L_g_V = candidate_CLFs_dict[self.current_clf]["L_g_V"]
+            self.grad_V = candidate_CLFs_dict[self.current_clf]["grad_V"] 
 
         if self.V < self.lowest_CLF_value:
             self.lowest_CLF_value = self.V 

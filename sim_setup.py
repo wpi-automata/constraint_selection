@@ -183,12 +183,12 @@ def randomized_multi_agent_sim_params(seed=None):
 
     # --- Simulation parameters ---
     dt = 0.1
-    N = 500
+    N = 1000
     clf_slack_penalty = 1.0
     safe_radius = 0.1
     clf_gain = 10.0
     cbf_gain = 1.0
-    U_MAX = 0.5*jnp.array([1.0, 1.0])
+    U_MAX = 0.25*jnp.array([1.0, 1.0])
     m = len(U_MAX)
     var_dim = m + 1
 
@@ -210,7 +210,7 @@ def randomized_multi_agent_sim_params(seed=None):
     agent_pts = pts[:num_agents]
     goal_pts  = pts[num_agents:]
 
-    goal_assignments = random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent = 4)
+    goal_assignments = random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent = num_agents)
 
     # construct automatically
     init_poses = [agent_pts[i] for i in range(len(agent_pts))]
