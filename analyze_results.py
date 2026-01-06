@@ -326,7 +326,8 @@ def print_sim_completion_iters(base_folder, case_name, max_i):
 
 
 if __name__ == "__main__":
-    parent = str(Path.home() / "Projects/automata_lab/constraint_selection/Results/batch")
+    # parent = str(Path.home() / "Projects/constraint_selection/Results/batch")
+    parent = str(Path.cwd() / "Results" / "batch")
     # cases = ["no_switch", "barrier", "cos_sim", "mixed"]
     
     # time_results = extract_completion_times(parent, cases)

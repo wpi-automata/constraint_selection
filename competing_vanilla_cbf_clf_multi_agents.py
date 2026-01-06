@@ -151,7 +151,7 @@ def sim(sim_params, case):
 
         for agent in agent_list:
             if all(agent.goal_completion_dict.values()): # All goals completed
-                 u_opt = jnp.zeros(agent.U_MAX.shape)
+                u_opt = jnp.zeros(agent.U_MAX.shape)
             else:
                 # Update current clf
                 conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor)
@@ -172,6 +172,10 @@ def sim(sim_params, case):
                 for goal_id in agent.goal_dict.keys():
                     for other_agent_id in conflict_dict[goal_id]["cos_sim_dict"].keys():
                         sim_data[agent.id]["cos_sim_dict"][f"{goal_id}_{other_agent_id}"].append(conflict_dict[goal_id]["cos_sim_dict"][other_agent_id])
+
+                if k - agent.last_goal_completion_iter <= 50:
+                    u_opt = jnp.zeros(agent.U_MAX.shape)
+                    agent.logs.append(f"[Stopped] at {k}")
 
             sim_data[agent.id]["traj"].append(agent.pos)
             sim_data[agent.id]["u_list"].append(u_opt)
@@ -249,6 +253,6 @@ if __name__ == "__main__":
     if RUN_BATCH:
         for case in ["cos_sim_mean", "no_switch", "cos_sim_best"]:
             print(f"------- Case ------- {case}")
-            batch(start_idx = 50, end_idx = 500, case=case) # no_switch, barrier, cos_sim, mixed
+            batch(start_idx = 0, end_idx = 5, case=case) # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim", save=False)

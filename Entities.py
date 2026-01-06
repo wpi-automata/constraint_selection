@@ -103,6 +103,7 @@ class Agent(Entity):
 
         self.case = case
         self.completion_iter = jnp.inf
+        self.last_goal_completion_iter = -jnp.inf
         
 
     def __repr__(self):
@@ -126,6 +127,7 @@ class Agent(Entity):
                 if self.euclidean_distance(goal) <= self.goal_completion_threshold:
                     self.goal_completion_dict[clf_id] = True
                     self.logs.append(f"[Goal Completion] Agent {self.id} reached goal {clf_id} at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
+                    self.last_goal_completion_iter = k
     
         # 2. Filter "complete" candidates 
         candidate_CLFs_dict = {}
