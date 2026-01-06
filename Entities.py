@@ -148,12 +148,19 @@ class Agent(Entity):
 
         for clf_id, clf_data in candidate_CLFs_dict.items():
             cos_vals = list(clf_data["cos_sim_dict"].values())
-            # min_cos = min(cos_vals)
-            min_cos = sum(cos_vals)/len(cos_vals)
+            if self.case == "cos_sim_best":
+                min_cos = min(cos_vals)
 
-            # If mininum cos_sim value in this list does not meet the requirement, then no cos_sim value will.
-            if min_cos <= (1 - self.similarity_angle_threshold)/2.0:
-                valid_CLFs[clf_id] = min_cos
+                if min_cos <= (1 - self.similarity_angle_threshold): # If mininum cos_sim value in this list does not meet the requirement, then no cos_sim value will.
+                    valid_CLFs[clf_id] = min_cos
+
+            elif self.case == "cos_sim_mean":
+                min_cos = sum(cos_vals)/len(cos_vals)
+
+                if min_cos <= (1 - self.similarity_angle_threshold)/2.0:
+                    valid_CLFs[clf_id] = min_cos
+            
+            
 
         if not len(valid_CLFs) == 0: # No candidate CLF found, probably only 1 goal left that is conflicted
             best_clf_id = min(valid_CLFs, key=valid_CLFs.get)

@@ -313,9 +313,14 @@ def print_sim_completion_iters(base_folder, case_name, max_i):
             content = f.read()
 
         match = pattern.search(content)
+        # if match:
+        #     k = match.group(1)
+        #     print(f"[{i}] Sim completed at k = {k}")
+        # else:
+        #     print(f"[{i}] Sim completion not found")
         if match:
             k = match.group(1)
-            print(f"[{i}] Sim completed at k = {k}")
+            print(f"{k}")
         else:
             print(f"[{i}] Sim completion not found")
 
@@ -331,4 +336,8 @@ if __name__ == "__main__":
 
     # plot_completion_times(aligned_time_results)
 
-    print_sim_completion_iters(parent, "cos_sim", 25)
+    cases = ["no_switch", "cos_sim_best", "cos_sim_mean"]
+
+    for case in cases:
+        print(case)
+        print_sim_completion_iters(parent, case, 50)

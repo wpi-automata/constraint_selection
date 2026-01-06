@@ -201,7 +201,7 @@ def randomized_multi_agent_sim_params(seed=None):
     num_agents = 3
     num_goals = 3
 
-    pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-3.0, high=3.0,
+    pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-2.0, high=2.0,
                                                num_agents = num_agents, num_goals = num_goals) # This function will automatically use the seed defined above
 
     agent_pts = pts[:num_agents]

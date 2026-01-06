@@ -210,7 +210,7 @@ def sim(sim_params, case):
 
     return agent_list, sim_data, goals, logs, anim
 
-def batch(N=3, case="cos_sim"):
+def batch(start_idx = 25, end_idx = 50, case="cos_sim"):
     base_dir = os.path.join(os.getcwd(), "Results")
     os.makedirs(base_dir, exist_ok=True)
 
@@ -218,7 +218,7 @@ def batch(N=3, case="cos_sim"):
     matplotlib.use("Agg") # Non-interactive
 
     # tqdm progress bar over all experiments
-    for i in tqdm(range(N), desc="Randomized experiments", unit="exp"):
+    for i in tqdm(range(start_idx, end_idx), desc="Randomized experiments", unit="exp"):
         
         sim_params = randomized_multi_agent_sim_params(i)
         agent_list, sim_data, goals, logs, anim = sim(sim_params, case)
@@ -234,7 +234,7 @@ def batch(N=3, case="cos_sim"):
 
         tqdm.write(f"Saved results for experiment {i} → {exp_dir}")
 
-    print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
+    print(f"\nAll {end_idx-start_idx} experiments completed. Results saved in {base_dir}")
 
 def main(case, save=False):
     sim_params = fixed_multi_sim_params()
@@ -247,8 +247,8 @@ if __name__ == "__main__":
     RUN_BATCH = True  # set False to run single experiment
 
     if RUN_BATCH:
-        for case in ["cos_sim"]:
+        for case in ["cos_sim_mean", "no_switch", "cos_sim_best"]:
             print(f"------- Case ------- {case}")
-            batch(N=25, case=case) # no_switch, barrier, cos_sim, mixed
+            batch(start_idx = 50, end_idx = 500, case=case) # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim", save=False)
