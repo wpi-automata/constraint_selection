@@ -725,6 +725,7 @@ def animate_multi_agents(
     goals,
     safe_radius,
     sim_data,
+    goal_completion_threshold,
     goal_colors=None,
     agent_colors=None,
     interval_ms=30,
@@ -761,7 +762,7 @@ def animate_multi_agents(
     # --- Figure/Axes (leave space at bottom for buttons) ---
     fig, ax = plt.subplots(figsize=figsize)
 
-    # Add goals
+    # -- Plot Goals -- 
     if goal_colors is None:
         goal_colors = make_colors(list(range(1, len(goals)+1)), "Set2")
 
@@ -773,7 +774,7 @@ def animate_multi_agents(
     for i, goal in enumerate(goals):
         gx, gy = goal
         color = colors[i]
-        circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
+        circle = plt.Circle((gx, gy), goal_completion_threshold/2.0, color=color, fill=False, linewidth=2)
         ax.add_patch(circle)
         ax.text(gx, gy, str(i+1), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")

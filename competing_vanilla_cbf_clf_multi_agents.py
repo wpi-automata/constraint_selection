@@ -21,7 +21,7 @@ import matplotlib
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
-def sim(sim_params, case):
+def sim(sim_params, case, no_cbf = False, time_delay = False):
 
     (
         dt, N, clf_slack_penalty, safe_radius,
@@ -160,7 +160,13 @@ def sim(sim_params, case):
                 agent.update_current_clf(conflict_dict, k)
 
                 # Calculate control input
-                h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_arrays()
+                if no_cbf:
+                    h_stack = jnp.zeros(len(agent_list)-1,)
+                    L_f_h_stack = jnp.zeros(len(agent_list)-1,)
+                    L_g_h_stack = jnp.zeros((len(agent_list)-1, agent_list[0].dynamics.g_matrix.shape[1]))
+                else:
+                    h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_arrays()
+
                 sol = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
                 u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
                 u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
@@ -173,7 +179,7 @@ def sim(sim_params, case):
                     for other_agent_id in conflict_dict[goal_id]["cos_sim_dict"].keys():
                         sim_data[agent.id]["cos_sim_dict"][f"{goal_id}_{other_agent_id}"].append(conflict_dict[goal_id]["cos_sim_dict"][other_agent_id])
 
-                if k - agent.last_goal_completion_iter <= 50:
+                if time_delay and (k - agent.last_goal_completion_iter <= 50):
                     u_opt = jnp.zeros(agent.U_MAX.shape)
                     agent.logs.append(f"[Stopped] at {k}")
 
@@ -210,11 +216,12 @@ def sim(sim_params, case):
     _, _, anim = animate_multi_agents(agent_list,
                                           goals,
                                           safe_radius,
-                                          sim_data)
+                                          sim_data,
+                                          goal_completion_threshold)
 
     return agent_list, sim_data, goals, logs, anim
 
-def batch(start_idx = 25, end_idx = 50, case="cos_sim"):
+def batch(start_idx = 25, end_idx = 50, case="cos_sim", no_cbf = False):
     base_dir = os.path.join(os.getcwd(), "Results")
     os.makedirs(base_dir, exist_ok=True)
 
@@ -225,7 +232,7 @@ def batch(start_idx = 25, end_idx = 50, case="cos_sim"):
     for i in tqdm(range(start_idx, end_idx), desc="Randomized experiments", unit="exp"):
         
         sim_params = randomized_multi_agent_sim_params(i)
-        agent_list, sim_data, goals, logs, anim = sim(sim_params, case)
+        agent_list, sim_data, goals, logs, anim = sim(sim_params, case, no_cbf)
 
         # Prepare output folder
         exp_dir = os.path.join(base_dir, "batch", case, str(i))
@@ -240,19 +247,24 @@ def batch(start_idx = 25, end_idx = 50, case="cos_sim"):
 
     print(f"\nAll {end_idx-start_idx} experiments completed. Results saved in {base_dir}")
 
-def main(case, save=False):
+def main(case, save=False, no_cbf = False, time_delay=False):
     sim_params = fixed_multi_sim_params()
-    agent_list, sim_data, goals, logs, anim = sim(sim_params, case)
+    agent_list, sim_data, goals, logs, anim = sim(sim_params, case, no_cbf, time_delay=time_delay)
     sim_info(sim_params, logs, save)
     animate(anim, f"multi_competing_agents_traj_{case}", save)   
-    generate_multi_agent_plots(agent_list, sim_data, goals, save)
+    # generate_multi_agent_plots(agent_list, sim_data, goals, save)
 
 if __name__ == "__main__":
-    RUN_BATCH = True  # set False to run single experiment
+    RUN_BATCH = False  # set False to run single experiment
+
+    # case_list = ["cos_sim_mean", "no_switch", "cos_sim_best"]
+    case_list = ["no_switch"]
+    no_cbf = False
+    time_delay = False
 
     if RUN_BATCH:
-        for case in ["cos_sim_mean", "no_switch", "cos_sim_best"]:
+        for case in case_list:
             print(f"------- Case ------- {case}")
-            batch(start_idx = 0, end_idx = 5, case=case) # no_switch, barrier, cos_sim, mixed
+            batch(start_idx = 0, end_idx = 5, case=case, no_cbf=no_cbf, time_delay=time_delay) # no_switch, barrier, cos_sim, mixed
     else:
-        main(case = "cos_sim", save=False)
+        main(case = "no_switch", save=False, no_cbf=no_cbf, time_delay=time_delay)

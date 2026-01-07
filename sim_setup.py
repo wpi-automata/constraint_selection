@@ -265,7 +265,7 @@ def fixed_multi_sim_params():
              np.array([1.0, 0.0])]
 
     init_poses = [np.array([-1.0, -0.5]),
-                  np.array([-1.25, 2.25]),
+                  np.array([-1.0, 1.75]),
                   np.array([-0.75, 2.25])]
     
     goal_assignments = [[0, 1],
