@@ -9,3 +9,6 @@ Results
 
 # Ignore gifs
 *.gif
+
+# Ignore any csv files
+*.csv
