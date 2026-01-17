@@ -21,7 +21,7 @@ import matplotlib
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
-def sim(sim_params, case, no_cbf = False, time_delay = False):
+def sim(sim_params, case, no_cbf = False):
 
     (
         dt, N, clf_slack_penalty, safe_radius,
@@ -30,7 +30,7 @@ def sim(sim_params, case, no_cbf = False, time_delay = False):
         min_dwell_time_threshold,
         cbf_threshold, goal_completion_threshold,
         similarity_angle_threshold, u_opt,
-        init_poses, goals, goal_assignments
+        init_poses, goals, goal_assignments, time_delay
 
     ) = (
         sim_params["dt"], sim_params["N"],
@@ -42,7 +42,8 @@ def sim(sim_params, case, no_cbf = False, time_delay = False):
         sim_params["cbf_threshold"], sim_params["goal_completion_threshold"],
         sim_params["similarity_angle_threshold"], sim_params["u_opt"],
         sim_params["init_poses"], sim_params["goals"],
-        sim_params["goal_assignments"]
+        sim_params["goal_assignments"],
+        sim_params["time_delay"]
     )
 
     # Define list of CLFs
@@ -179,7 +180,7 @@ def sim(sim_params, case, no_cbf = False, time_delay = False):
                     for other_agent_id in conflict_dict[goal_id]["cos_sim_dict"].keys():
                         sim_data[agent.id]["cos_sim_dict"][f"{goal_id}_{other_agent_id}"].append(conflict_dict[goal_id]["cos_sim_dict"][other_agent_id])
 
-                if time_delay and (k - agent.last_goal_completion_iter <= 50):
+                if time_delay != 0 and (k - agent.last_goal_completion_iter <= time_delay):
                     u_opt = jnp.zeros(agent.U_MAX.shape)
                     agent.logs.append(f"[Stopped] at {k}")
 
@@ -240,8 +241,8 @@ def batch(start_idx = 25, end_idx = 50, case="cos_sim", no_cbf = False):
 
         # Generate and save logs and plots
         sim_info(sim_params, logs, save, output_dir=exp_dir)
-        animate(anim, f"multi_competing_agents_traj_{case}", save, output_dir=exp_dir)
-        generate_multi_agent_plots(agent_list, sim_data, goals, save, output_dir=exp_dir)
+        # animate(anim, f"multi_competing_agents_traj_{case}", save, output_dir=exp_dir)
+        # generate_multi_agent_plots(agent_list, sim_data, goals, save, output_dir=exp_dir)
 
         tqdm.write(f"Saved results for experiment {i} → {exp_dir}")
 
@@ -249,22 +250,21 @@ def batch(start_idx = 25, end_idx = 50, case="cos_sim", no_cbf = False):
 
 def main(case, save=False, no_cbf = False, time_delay=False):
     sim_params = fixed_multi_sim_params()
-    agent_list, sim_data, goals, logs, anim = sim(sim_params, case, no_cbf, time_delay=time_delay)
+    agent_list, sim_data, goals, logs, anim = sim(sim_params, case, no_cbf)
     sim_info(sim_params, logs, save)
-    animate(anim, f"multi_competing_agents_traj_{case}", save)   
+    animate(anim, f"multi_competing_agents_traj_{case}", save=True)   
     # generate_multi_agent_plots(agent_list, sim_data, goals, save)
 
 if __name__ == "__main__":
-    RUN_BATCH = False  # set False to run single experiment
+    RUN_BATCH = True  # set False to run single experiment
 
     # case_list = ["cos_sim_mean", "no_switch", "cos_sim_best"]
-    case_list = ["no_switch"]
+    case_list = ["cos_sim_best"]
     no_cbf = False
-    time_delay = False
 
     if RUN_BATCH:
         for case in case_list:
             print(f"------- Case ------- {case}")
-            batch(start_idx = 0, end_idx = 5, case=case, no_cbf=no_cbf, time_delay=time_delay) # no_switch, barrier, cos_sim, mixed
+            batch(start_idx = 0, end_idx = 71, case=case, no_cbf=no_cbf) # no_switch, barrier, cos_sim, mixed
     else:
-        main(case = "no_switch", save=False, no_cbf=no_cbf, time_delay=time_delay)
+        main(case = "cos_sim_best", save=False, no_cbf=no_cbf)

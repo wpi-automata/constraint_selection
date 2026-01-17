@@ -197,9 +197,10 @@ def randomized_multi_agent_sim_params(seed=None):
     goal_completion_threshold = 0.25 # When using euclidean-based goal completion
     similarity_angle_threshold = 0.1
     u_opt = np.zeros(2)
+    time_delay = 0 # number of iterations
 
-    num_agents = 3
-    num_goals = 3
+    num_agents = 15
+    num_goals = 10
 
     pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-2.0, high=2.0,
                                                num_agents = num_agents, num_goals = num_goals) # This function will automatically use the seed defined above
@@ -207,7 +208,7 @@ def randomized_multi_agent_sim_params(seed=None):
     agent_pts = pts[:num_agents]
     goal_pts  = pts[num_agents:]
 
-    goal_assignments = random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent = num_agents)
+    goal_assignments = random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent = num_goals)
 
     # construct automatically
     init_poses = [agent_pts[i] for i in range(len(agent_pts))]
@@ -232,7 +233,8 @@ def randomized_multi_agent_sim_params(seed=None):
         "u_opt": u_opt,
         "init_poses": init_poses,
         "goals": goals,
-        "goal_assignments": goal_assignments
+        "goal_assignments": goal_assignments,
+        "time_delay": time_delay
     }
 
     return randomized_params
@@ -245,7 +247,7 @@ def fixed_multi_sim_params():
     safe_radius = 0.25
     clf_gain = 10.0
     cbf_gain = 5.0
-    U_MAX = 10.0*jnp.array([1.0, 1.0])
+    U_MAX = 0.5*jnp.array([1.0, 1.0])
     m = len(U_MAX)
     var_dim = m + 1
 
@@ -258,19 +260,21 @@ def fixed_multi_sim_params():
     clf_completion_threshold = 0.01 # When using CLF-value based goal completion
     goal_completion_threshold = 0.25 # When using euclidean-based goal completion
     similarity_angle_threshold = 0.1
+    time_delay = 50 # number of iterations
 
     # --- Initial and environment states ---
 
     goals = [np.array([-1.0, 2.0]),
-             np.array([1.0, 0.0])]
+             np.array([1.0, 0.0]),
+             np.array([0.5, -1.0])]
 
     init_poses = [np.array([-1.0, -0.5]),
-                  np.array([-1.0, 1.75]),
-                  np.array([-0.75, 2.25])]
+                  np.array([-1.5, 1.5]),
+                  np.array([0, 1.75])]
     
     goal_assignments = [[0, 1],
-                        [0],
-                        [0]]
+                        [1, 2],
+                        [0, 2]]
 
     u_opt = np.zeros(2)
 
@@ -295,7 +299,8 @@ def fixed_multi_sim_params():
         "u_opt": u_opt,
         "init_poses": init_poses,
         "goals": goals,
-        "goal_assignments": goal_assignments
+        "goal_assignments": goal_assignments,
+        "time_delay": time_delay 
     }
 
     return sim_params
