@@ -89,6 +89,8 @@ def main():
     col2 = 1
     col3 = 2
 
+    headers[-1] = f"Diff [{headers[col3]} - {headers[col2]}]"
+
     # Columns to plot (exclude runs)
     plot_cols = list(range(1, data.shape[1]))
 
@@ -126,7 +128,7 @@ def main():
         ax.set_title(title)
         ax.legend()
 
-    plt.suptitle("Histograms of Metrics (excluding Run column)")
+    plt.suptitle("Histograms of Metrics")
     plt.tight_layout()
 
     # -------------------------------
@@ -159,8 +161,8 @@ def main():
 
     # (1) col2 vs col3
     plt.subplot(1, 3, 1)
-    plt.boxplot([x2, x3], labels=["col2", "col3"], showfliers=True)
-    plt.title("Completion Iterations (col2 vs col3)")
+    plt.boxplot([x2, x3], tick_labels=[headers[col2], headers[col3]], showfliers=True)
+    plt.title(f"Completion Iterations")
 
     # (2) "SDD" pair if available: use columns 3 and 4 if they exist
     # Rename in plot text as SDD (Standard Distance Deviation)
@@ -168,7 +170,7 @@ def main():
     if data.shape[1] >= 5:
         sdd_init = data[:, 3]
         sdd_goals = data[:, 4]
-        plt.boxplot([sdd_init, sdd_goals], labels=["sdd_init_poses", "sdd_goals"], showfliers=True)
+        plt.boxplot([sdd_init, sdd_goals], tick_labels=["sdd_init_poses", "sdd_goals"], showfliers=True)
         plt.title("Spatial Dispersion (SDD)")
     else:
         plt.text(0.5, 0.5, "No SDD columns (need >= 5 cols)", ha="center", va="center")
@@ -178,14 +180,14 @@ def main():
     plt.subplot(1, 3, 3)
     diff_col = 5 if data.shape[1] > 5 else plot_cols[-1]
     diff = data[:, diff_col]
-    plt.boxplot(diff, labels=["Diff"], showfliers=True)
-    plt.title("Diff")
+    plt.boxplot(diff, tick_labels=[headers[-1]], showfliers=True)
+    plt.title(headers[-1])
 
     plt.suptitle("Box Plots by Metric Group")
     plt.tight_layout()
 
     # --------------------------
-    # 4) Scatter + 3D surface using SDD and Diff (if available)
+    # 5) Scatter + 3D surface using SDD and Diff (if available)
     # -------------------------------
     if data.shape[1] >= 6:
         sdd_init = data[:, 3]
@@ -204,15 +206,15 @@ def main():
         plt.scatter(sdd_init, diff, s=20)
         plt.axhline(0)
         plt.xlabel("SDD (init poses)")
-        plt.ylabel("Diff")
-        plt.title("Diff vs SDD (Init Poses)")
+        plt.ylabel(headers[-1])
+        plt.title(f"{headers[-1]} vs SDD (Init Poses)")
 
         plt.subplot(1, 2, 2)
         plt.scatter(sdd_goals, diff, s=20)
         plt.axhline(0)
         plt.xlabel("SDD (goals)")
-        plt.ylabel("Diff")
-        plt.title("Diff vs SDD (Goals)")
+        plt.ylabel(headers[-1])
+        plt.title(f"{headers[-1]} vs SDD (Goals)")
 
         plt.tight_layout()
 
@@ -230,9 +232,9 @@ def main():
         ax.set_xlabel("SDD (init poses)")
         ax.set_ylabel("SDD (goals)")
         ax.set_zlabel("Diff")
-        ax.set_title("Diff surface over SDD space")
+        ax.set_title(f"{headers[-1]} surface over SDD space")
 
-        fig.colorbar(surf, ax=ax, shrink=0.6, label="Diff")
+        fig.colorbar(surf, ax=ax, shrink=0.6, label="Diff", location="left")
         plt.tight_layout()
 
     plt.show()
