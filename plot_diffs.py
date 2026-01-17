@@ -38,35 +38,39 @@ def load_no_cbf_compare_csv(path):
     keep_cols = [j for j, h in enumerate(raw_header) if h != ""]
     headers = [raw_header[j] for j in keep_cols]
 
-    # Parse subsequent rows that look like data (Run # is numeric in first kept column)
     data_rows = []
     for row in rows[header_idx + 1 :]:
         if not row or all(c.strip() == "" for c in row):
             continue
 
-        # Align row length
         if len(row) < len(raw_header):
             row = row + [""] * (len(raw_header) - len(row))
 
-        # Extract kept columns
         kept = [row[j].strip() for j in keep_cols]
 
-        # Must have a numeric run index in the first kept column
+        # Must have numeric Run #
         try:
             float(kept[0])
         except Exception:
             continue
 
-        # Convert to float; blanks/non-numeric -> NaN
+        # -----------------------------
+        # Conversion logic (modified)
+        # -----------------------------
         vals = []
-        for x in kept:
-            if x == "":
-                vals.append(np.nan)
+        for i, x in enumerate(kept):
+            if i in (3, 4):
+                # Columns 4 and 5: must be numeric
+                vals.append(float(x))
             else:
-                try:
-                    vals.append(float(x))
-                except Exception:
+                # All other columns: ignore NaNs
+                if x == "":
                     vals.append(np.nan)
+                else:
+                    try:
+                        vals.append(float(x))
+                    except Exception:
+                        vals.append(np.nan)
 
         data_rows.append(vals)
 
@@ -76,13 +80,14 @@ def load_no_cbf_compare_csv(path):
     data = np.array(data_rows, dtype=float)
     return headers, data
 
-
 def main():
-    csv_path = "time_delay_comp_150.csv"
+    csv_path = "CSVs/6_a_3_g_comp.csv"
     headers, data = load_no_cbf_compare_csv(csv_path)
 
     if data.shape[1] < 3:
-        raise ValueError(f"Expected at least 3 columns (run + col2 + col3). Got {data.shape[1]}.")
+        raise ValueError(
+            f"Expected at least 3 columns (run + col2 + col3). Got {data.shape[1]}."
+        )
 
     # Positional assumptions (NO hardcoded names)
     run_col = 0
@@ -94,17 +99,21 @@ def main():
     # Columns to plot (exclude runs)
     plot_cols = list(range(1, data.shape[1]))
 
-    # Rows must be NaN-free for col2 and col3 (the ones you care about)
-    req_cols = [col2, col3]
-    mask = ~np.isnan(data[:, req_cols]).any(axis=1)
-    data = data[mask]
+    # ------------------------------------------------------------------
+    # Keep full data, plus a filtered view only for plots needing col2/col3
+    # ------------------------------------------------------------------
+    data_all = data
 
-    # Named arrays
-    x2 = data[:, col2]  # "col2"
-    x3 = data[:, col3]  # "col3"
+    req_cols = [col2, col3]
+    mask_cc = ~np.isnan(data_all[:, req_cols]).any(axis=1)  # complete-case for col2/col3
+    data = data_all[mask_cc]  # keep variable name `data` for your existing code below
+
+    # Named arrays (from filtered data)
+    x2 = data[:, col2]
+    x3 = data[:, col3]
 
     # -------------------------------
-    # 1) Histograms (Figure 1)
+    # 1) Histograms (Figure 1)  [uses filtered data]
     # -------------------------------
     num = len(plot_cols)
     ncols = 3
@@ -113,17 +122,18 @@ def main():
 
     for k, j in enumerate(plot_cols, start=1):
         ax = plt.subplot(nrows, ncols, k)
-        x = data[:, j]
+        x = data_all[:, j]
 
-        q25, q50, q75 = np.percentile(x, [25, 50, 75])
+        # percentiles must be NaN-aware
+        q25, q50, q75 = np.nanpercentile(x, [25, 50, 75])
         ax.axvline(q50, linestyle="-", label="Median", color="black")
         ax.axvspan(q25, q75, alpha=0.2, label="IQR", color="red", zorder=3)
 
-        counts, bin_edges, _ = ax.hist(x, bins=15, color="grey", edgecolor="black")
+        counts, bin_edges, _ = ax.hist(x, bins=8, color="grey", edgecolor="black")
+
         ax.set_xticks(bin_edges)
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.1f}"))
 
-        # Prefer actual header, fallback to Column j
         title = headers[j] if j < len(headers) and headers[j].strip() else f"Column {j}"
         ax.set_title(title)
         ax.legend()
@@ -132,7 +142,7 @@ def main():
     plt.tight_layout()
 
     # -------------------------------
-    # 2) Last histogram ONLY (Figure 2)
+    # 2) Last histogram ONLY (Figure 2)  [uses filtered data]
     # -------------------------------
     j = plot_cols[-1]
     x = data[:, j]
@@ -151,50 +161,59 @@ def main():
     last_title = headers[j] if j < len(headers) and headers[j].strip() else f"Column {j}"
     ax.set_title(last_title)
     ax.legend()
-
     plt.tight_layout()
 
     # -------------------------------
     # 3) Box plots (Figure 3, 3 subplots)
+    #    - left: filtered (col2/col3)
+    #    - middle: UNFILTERED for SDD (cols 3 & 4)
+    #    - right: filtered (Diff)
     # -------------------------------
     plt.figure(figsize=(10, 4))
 
-    # (1) col2 vs col3
+    # (1) col2 vs col3 (filtered)
     plt.subplot(1, 3, 1)
     plt.boxplot([x2, x3], tick_labels=[headers[col2], headers[col3]], showfliers=True)
-    plt.title(f"Completion Iterations")
+    plt.title("Completion Iterations")
 
-    # (2) "SDD" pair if available: use columns 3 and 4 if they exist
-    # Rename in plot text as SDD (Standard Distance Deviation)
+    # (2) SDD pair from UNFILTERED data_all (cols 3 & 4), but drop NaNs in those cols only
     plt.subplot(1, 3, 2)
-    if data.shape[1] >= 5:
-        sdd_init = data[:, 3]
-        sdd_goals = data[:, 4]
-        plt.boxplot([sdd_init, sdd_goals], tick_labels=["sdd_init_poses", "sdd_goals"], showfliers=True)
+    if data_all.shape[1] >= 5:
+        sdd_init_all = data_all[:, 3]
+        sdd_goals_all = data_all[:, 4]
+        mask_sdd = ~np.isnan(np.c_[sdd_init_all, sdd_goals_all]).any(axis=1)
+        sdd_init_all = sdd_init_all[mask_sdd]
+        sdd_goals_all = sdd_goals_all[mask_sdd]
+
+        plt.boxplot(
+            [sdd_init_all, sdd_goals_all],
+            tick_labels=["sdd_init_poses", "sdd_goals"],
+            showfliers=True,
+        )
         plt.title("Spatial Dispersion (SDD)")
     else:
         plt.text(0.5, 0.5, "No SDD columns (need >= 5 cols)", ha="center", va="center")
         plt.axis("off")
 
-    # (3) Diff if available: use column 5 if it exists, otherwise last column
+    # (3) Diff from filtered data
     plt.subplot(1, 3, 3)
     diff_col = 5 if data.shape[1] > 5 else plot_cols[-1]
-    diff = data[:, diff_col]
-    plt.boxplot(diff, tick_labels=[headers[-1]], showfliers=True)
+    diff_filt = data[:, diff_col]
+    plt.boxplot(diff_filt, tick_labels=[headers[-1]], showfliers=True)
     plt.title(headers[-1])
 
     plt.suptitle("Box Plots by Metric Group")
     plt.tight_layout()
 
     # --------------------------
-    # 5) Scatter + 3D surface using SDD and Diff (if available)
+    # 5) Scatter + 3D surface using SDD and Diff
+    #    Use UNFILTERED data_all (keeps SDD rows), then mask only [3,4,5]
     # -------------------------------
-    if data.shape[1] >= 6:
-        sdd_init = data[:, 3]
-        sdd_goals = data[:, 4]
-        diff = data[:, 5]
+    if data_all.shape[1] >= 6:
+        sdd_init = data_all[:, 3]
+        sdd_goals = data_all[:, 4]
+        diff = data_all[:, 5]
 
-        # Ensure finite rows for these plots
         mask2 = ~np.isnan(np.c_[sdd_init, sdd_goals, diff]).any(axis=1)
         sdd_init = sdd_init[mask2]
         sdd_goals = sdd_goals[mask2]
@@ -238,7 +257,6 @@ def main():
         plt.tight_layout()
 
     plt.show()
-
 
 if __name__ == "__main__":
     main()
