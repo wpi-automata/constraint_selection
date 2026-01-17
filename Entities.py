@@ -2,6 +2,55 @@
 import jax.numpy as jnp
 from Dynamics import *
 import functools
+
+def _eval_func(dynamics, pos, func):
+    x = pos
+
+    val = func(x)
+    grad = jax.grad(func)(x)
+
+    L_f = jnp.dot(grad, dynamics.f(x))
+    L_g = jnp.dot(grad, dynamics.g(x))
+
+    return val, grad, L_f, L_g
+
+_eval_func_cpu = jax.jit(
+    _eval_func,
+    backend="cpu",
+    static_argnums=(0, 2),  # dynamics is static
+)
+
+def _get_cbf_arrays(cbf_dict, dynamics):
+    
+    n = len(cbf_dict)
+
+    h_stack = None
+    L_f_h_stack = None
+    L_g_h_stack = None
+    
+    if n == 0:
+        return h_stack, L_f_h_stack, L_g_h_stack
+    
+    L_f_h_shape = ()
+    L_g_h_shape = (dynamics.g_matrix.shape[1], )
+
+    h_stack = jnp.empty((n,))
+    L_f_h_stack = jnp.empty((n,) + L_f_h_shape)
+    L_g_h_stack = jnp.empty((n,) + L_g_h_shape)
+    
+    for i, data in enumerate(cbf_dict.values()):
+        h_stack = h_stack.at[i].set(data['h'])
+        L_f_h_stack = L_f_h_stack.at[i].set(data['L_f_h'])
+        L_g_h_stack = L_g_h_stack.at[i].set(data['L_g_h'])
+    
+    return h_stack, L_f_h_stack, L_g_h_stack
+
+get_cbf_arrays_cpu = jax.jit(
+    _get_cbf_arrays,
+    backend="cpu",
+    static_argnums=(1)
+)
+
 class Entity:
     pos: jnp.ndarray
     dynamics: ControlAffineDynamics
@@ -28,15 +77,7 @@ class Entity:
             grad: Gradient of function wrt entity system dynamics
             L_f, L_g: Lie derivatives
         """
-        x = pos
-
-        val = func(x)
-        grad = jax.grad(func)(x)
-
-        L_f = jnp.dot(grad, self.dynamics.f(x))
-        L_g = jnp.dot(grad, self.dynamics.g(x))
-
-        return val, grad, L_f, L_g
+        return _eval_func_cpu(self.dynamics, pos, func)
 
 class Agent(Entity):
     id: int
@@ -104,8 +145,6 @@ class Agent(Entity):
         self.case = case
         self.completion_iter = jnp.inf
         self.last_goal_completion_iter = -jnp.inf
-        
-
     def __repr__(self):
 
         return "\n".join([
@@ -226,28 +265,7 @@ class Agent(Entity):
             
     def get_cbf_arrays(self):
 
-        n = len(self.cbf_dict)
-
-        h_stack = None
-        L_f_h_stack = None
-        L_g_h_stack = None
-        
-        if n == 0:
-            return h_stack, L_f_h_stack, L_g_h_stack
-        
-        L_f_h_shape = ()
-        L_g_h_shape = (self.dynamics.g_matrix.shape[1], )
-
-        h_stack = jnp.empty((n,))
-        L_f_h_stack = jnp.empty((n,) + L_f_h_shape)
-        L_g_h_stack = jnp.empty((n,) + L_g_h_shape)
-        
-        for i, data in enumerate(self.cbf_dict.values()):
-            h_stack = h_stack.at[i].set(data['h'])
-            L_f_h_stack = L_f_h_stack.at[i].set(data['L_f_h'])
-            L_g_h_stack = L_g_h_stack.at[i].set(data['L_g_h'])
-        
-        return h_stack, L_f_h_stack, L_g_h_stack
+        return get_cbf_arrays_cpu(self.cbf_dict, self.dynamics)
 
 class Obstacle(Entity):
     pass

@@ -19,9 +19,11 @@ from Entities import Agent
 
 import matplotlib
 
+import time
+
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
-def sim(sim_params, case, no_cbf = False):
+def sim(sim_params, case, no_cbf = False, profile_time = False):
 
     (
         dt, N, clf_slack_penalty, safe_radius,
@@ -45,12 +47,6 @@ def sim(sim_params, case, no_cbf = False):
         sim_params["goal_assignments"],
         sim_params["time_delay"]
     )
-
-    # Define list of CLFs
-
-    # goal_assignments = [[0, 2], [1]]#, [1, 2]]
-    # goals = [goal1, goal2, np.array([-1.0, -1.0])]
-    # init_poses = [x_true, agent2_pos]#, np.array([-2.0, -2.0])]
 
     agent_list = []
 
@@ -92,12 +88,8 @@ def sim(sim_params, case, no_cbf = False):
     gauss_scale_factor = 10
     solver = OSQP()
 
-    # TODO: CHECK IF CHANGING COS-SIM SWITCHING LOGIC TO ACCOUNT FOR WORST-CASE CONFLICT IS NEEDED - RIGHT NOW IT WORKS BASED ON BEST-CASE SCENARIO FOR ANY GOAL-OBS PAIR
     # TODO: ACCOMODATE 1 AGENT (h_stack IS 0 WITH NO OTHER AGENT)    
-    
     # TODO: ADD BARRIER SWITCHING?
-
-    # TODO: ADD BATCH RANDOMIZATION BACK
     # TODO: ADD MILP-BASED GOAL ASSIGNMENT FOR AGENTS
     
     # -------------------------------------------------- Initialize agents --------------------------------------------------
@@ -138,73 +130,132 @@ def sim(sim_params, case, no_cbf = False):
         ])
 
         sol = solver.run(params_obj=(Q, c), params_eq=A, params_ineq=(l, u)).params
-        return sol
+
+        u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
+        u_opt = jnp.clip(u_sol, -u_max.reshape(-1,1), u_max.reshape(-1,1)).flatten()
+
+        return u_opt
 
     solve_qp_cpu = jit(solve_qp, backend='cpu')
-    # solve_qp_cpu = solve_qp
     # -------------------------------------------------- Sim Loop -----------------------------------------------------------
     
     completion_iter = -1
+
+    # --- manual profiling accumulators ---
+    t_check_done = 0.0
+    t_get_conflict = 0.0
+    t_update_clf = 0.0
+    t_cbf_arrays = 0.0
+    t_solve_qp = 0.0
+    t_log_cbf = 0.0
+    t_log_cos = 0.0
+    t_log_state = 0.0
+    t_step = 0.0
+    t_complete_check = 0.0
+
+    timing = {}
 
     # Simulation loop
     for k in tqdm(range(N), desc="Simulating"):
         current_agent_pos = []
 
         for agent in agent_list:
-            if all(agent.goal_completion_dict.values()): # All goals completed
+            t0 = time.perf_counter()
+            done = all(agent.goal_completion_dict.values())  # All goals completed?
+            t_check_done += time.perf_counter() - t0
+
+            if done:
                 u_opt = jnp.zeros(agent.U_MAX.shape)
             else:
-                # Update current clf
-                conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor)
+                t0 = time.perf_counter()
+                conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, timing=timing)
+                t_get_conflict += time.perf_counter() - t0
+
                 agent.cbf_dict = cbf_dict
                 agent.clf_data_list = clf_data_list
-                agent.update_current_clf(conflict_dict, k)
 
-                # Calculate control input
+                t0 = time.perf_counter()
+                agent.update_current_clf(conflict_dict, k)
+                t_update_clf += time.perf_counter() - t0
+
+                t0 = time.perf_counter()
                 if no_cbf:
                     h_stack = jnp.zeros(len(agent_list)-1,)
                     L_f_h_stack = jnp.zeros(len(agent_list)-1,)
                     L_g_h_stack = jnp.zeros((len(agent_list)-1, agent_list[0].dynamics.g_matrix.shape[1]))
                 else:
                     h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_arrays()
+                t_cbf_arrays += time.perf_counter() - t0
 
-                sol = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
-                u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
-                u_opt = jnp.clip(u_sol, -agent.U_MAX.reshape(-1,1), agent.U_MAX.reshape(-1,1)).flatten()
+                t0 = time.perf_counter()
+                u_opt = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
+                t_solve_qp += time.perf_counter() - t0
 
+                t0 = time.perf_counter()
                 for cbf_id, data in cbf_dict.items():
                     sim_data[agent.id]["CBF_data_dict"][cbf_id]["h_list"].append(data["h"])
                     sim_data[agent.id]["CBF_data_dict"][cbf_id]["grad_h_list"].append(data["grad_h"])
+                t_log_cbf += time.perf_counter() - t0
 
+                t0 = time.perf_counter()
                 for goal_id in agent.goal_dict.keys():
                     for other_agent_id in conflict_dict[goal_id]["cos_sim_dict"].keys():
                         sim_data[agent.id]["cos_sim_dict"][f"{goal_id}_{other_agent_id}"].append(conflict_dict[goal_id]["cos_sim_dict"][other_agent_id])
+                t_log_cos += time.perf_counter() - t0
 
                 if time_delay != 0 and (k - agent.last_goal_completion_iter <= time_delay):
                     u_opt = jnp.zeros(agent.U_MAX.shape)
                     agent.logs.append(f"[Stopped] at {k}")
 
+            t0 = time.perf_counter()
             sim_data[agent.id]["traj"].append(agent.pos)
             sim_data[agent.id]["u_list"].append(u_opt)
             sim_data[agent.id]["grad_V_list"].append(agent.grad_V)
 
             for goal_id, func in agent.goal_dict.items():
                 sim_data[agent.id]["V_list_dict"][goal_id].append(func(agent.pos))
+            t_log_state += time.perf_counter() - t0
 
-            # Update agent position
+            t0 = time.perf_counter()
             agent.pos = agent.pos + agent.x_dot(u_opt)*dt
-            
-            # Store traj and u for this agent
+            t_step += time.perf_counter() - t0
+
             current_agent_pos.append(agent.pos)
 
+        t0 = time.perf_counter()
         experiment_complete = True
-
         for agent in agent_list:
-            experiment_complete = experiment_complete and all(agent.goal_completion_dict.values()) # check if all goals for this agent have been reached
-            
+            experiment_complete = experiment_complete and all(agent.goal_completion_dict.values())
+        t_complete_check += time.perf_counter() - t0
+
         if experiment_complete:
             completion_iter = k
             break
+
+    # --- print timing summary ---
+    parts = [
+        ("check_done", t_check_done),
+        ("get_conflict_dict", t_get_conflict),
+        ("update_current_clf", t_update_clf),
+        ("cbf_arrays", t_cbf_arrays),
+        ("solve_qp_cpu", t_solve_qp),
+        ("log_cbf", t_log_cbf),
+        ("log_cos", t_log_cos),
+        ("log_state", t_log_state),
+        ("dynamics_step", t_step),
+        ("complete_check", t_complete_check),
+    ]
+    total = sum(v for _, v in parts) + 1e-12
+
+    if profile_time:
+        for name, v in sorted(parts, key=lambda kv: kv[1], reverse=True):
+            print(f"{name:18s}: {v:9.3f} s  ({100.0 * v / total:5.1f}%)")
+        print(f"{'TOTAL':18s}: {total:9.3f} s")
+
+        total = sum(timing.values()) + 1e-12
+        for k, v in sorted(timing.items(), key=lambda kv: kv[1], reverse=True):
+            print(f"{k:22s} {v:9.3f}s ({100*v/total:5.1f}%)")
+        print(f"{'TOTAL':22s} {total:9.3f}s")
 
     # Combine logs for all agents
     for agent in agent_list:
@@ -251,12 +302,12 @@ def batch(start_idx = 25, end_idx = 50, case="cos_sim", no_cbf = False):
 def main(case, save=False, no_cbf = False, time_delay=False):
     sim_params = fixed_multi_sim_params()
     agent_list, sim_data, goals, logs, anim = sim(sim_params, case, no_cbf)
-    sim_info(sim_params, logs, save)
-    animate(anim, f"multi_competing_agents_traj_{case}", save=True)   
+    # sim_info(sim_params, logs, save)
+    # animate(anim, f"multi_competing_agents_traj_{case}", save)   
     # generate_multi_agent_plots(agent_list, sim_data, goals, save)
 
 if __name__ == "__main__":
-    RUN_BATCH = True  # set False to run single experiment
+    RUN_BATCH = False  # set False to run single experiment
 
     # case_list = ["cos_sim_mean", "no_switch", "cos_sim_best"]
     case_list = ["cos_sim_best"]

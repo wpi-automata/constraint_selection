@@ -1,21 +1,46 @@
 from deadlock_proximity import signed_prox_func_grad_based
 from jax.scipy.stats import norm
-from functools import partial
+import jax, jax.numpy as jnp
 from controls import vanilla_cbf_circle as cbf
 from Entities import Agent
+import time
 
-def combine_conflict_data(agent: Agent, clf_dict, cbf_data_dict, gauss_scale_factor: float):
+def cbf_func(dynamics, pos, obstacle, safe_radius):
     """
-    Returns list of dicts:
-      {"D": D_ij, "V": V_i, "clf_id": <from clf_list>, "cbf_id": <from cbf_list>}
-    where each entry corresponds to a (CLF_i, CBF_j) pair.
+    This function wraps around a cbf function
+    to be jutted for faster compilation.
+
+    Args:
+        dynamics (_type_): _description_
+        pos (_type_): _description_
+        obstacle (_type_): _description_
+        safe_radius (_type_): _description_
     """
+    def cbf_wrapped(x):
+        return cbf(x, obstacle=obstacle, safe_radius=safe_radius)
+    
+    val = cbf_wrapped(pos)
+    grad = jax.grad(cbf_wrapped)(pos)
+    L_f = jnp.dot(grad, dynamics.f(pos))
+    L_g = jnp.dot(grad, dynamics.g(pos))
+    return val, grad, L_f, L_g
+
+cbf_func_jit = jax.jit(cbf_func, static_argnums=(0, 3), backend="cpu")
+
+def _get_pdf_val(gauss_scale_factor, h):
+
+    sigma = gauss_scale_factor * 0.4
+    inv_norm = 1.0 / (jnp.sqrt(2 * jnp.pi) * sigma)
+
+    return inv_norm * jnp.exp(-0.5 * (h / sigma) ** 2)
+
+get_pdf_val_jit = jax.jit(_get_pdf_val, backend="cpu")
+
+def combine_conflict_data(agent: Agent, clf_dict, cbf_data_dict, gauss_scale_factor: float, timing=None):
     conflict_dict = {}
 
     for goal_id, data in clf_dict.items():
-
         conflict_dict[goal_id] = {}
-        
         V = data["V"]
         L_f_V = data["L_f_V"]
         L_g_V = data["L_g_V"]
@@ -25,39 +50,55 @@ def combine_conflict_data(agent: Agent, clf_dict, cbf_data_dict, gauss_scale_fac
         conflict_dict[goal_id]["L_f_V"] = L_f_V
         conflict_dict[goal_id]["L_g_V"] = L_g_V
         conflict_dict[goal_id]["grad_V"] = grad_V
-
         conflict_dict[goal_id]["cos_sim_dict"] = {}
-    
         for CBF_id, data in cbf_data_dict.items():
             h = data["h"]
             grad_h = data["grad_h"]
 
-            D = (
-                gauss_scale_factor
-                * norm.pdf(h, loc=0.0, scale=gauss_scale_factor * 0.4)
-                * signed_prox_func_grad_based(agent.pos, grad_V, grad_h)
-            )
+            t0 = time.perf_counter()
+            pdf_val = get_pdf_val_jit(gauss_scale_factor, h)
+            if timing is not None:
+                timing["norm_pdf"] = timing.get("norm_pdf", 0.0) + (time.perf_counter() - t0)
+
+            t0 = time.perf_counter()
+            prox = signed_prox_func_grad_based(agent.pos, grad_V, grad_h)
+            if timing is not None:
+                timing["signed_prox"] = timing.get("signed_prox", 0.0) + (time.perf_counter() - t0)
+
+            t0 = time.perf_counter()
+            D = gauss_scale_factor * pdf_val * prox
+            if timing is not None:
+                timing["combine_D"] = timing.get("combine_D", 0.0) + (time.perf_counter() - t0)
 
             conflict_dict[goal_id]["cos_sim_dict"][CBF_id] = D
 
     return conflict_dict
 
-def get_conflict_dict(agent: Agent, agent_list: list[Agent], safe_radius: float, gauss_scale_factor: float):
-
+def get_conflict_dict(agent: Agent, agent_list: list[Agent], safe_radius: float, gauss_scale_factor: float, timing=None):
+    
     # Get CLF value and grad for each goal
     clf_dict = {} # V, its grads and its lie derivatives for clfs corresponding to all goals
     cbf_dict = {} # CBFs corresponding to all other agents and static obstacles
     
+    t0 = time.perf_counter()
     for goal_id, clf_func in agent.goal_dict.items():
         V, grad_V, L_f_V, L_g_V = agent.eval_func(agent.pos, clf_func)
         clf_dict[goal_id] = {"V": V, "grad_V": grad_V, "L_f_V": L_f_V, "L_g_V": L_g_V}
+    if timing is not None:
+        timing["eval_clf_funcs"] = timing.get("eval_clf_funcs", 0.0) + (time.perf_counter() - t0)
 
+    t0 = time.perf_counter()
     for other_agent in agent_list:
         if agent is not other_agent:
-            cbf_func = partial(cbf, obstacle = other_agent.pos, safe_radius = safe_radius)
-            h, grad_h, L_f_h, L_g_h = agent.eval_func(agent.pos, cbf_func)
-            cbf_dict[other_agent.id] =  {"h": h, "grad_h": grad_h, "L_f_h": L_f_h, "L_g_h": L_g_h}
+            # cbf_func = partial(cbf, obstacle=other_agent.pos, safe_radius=safe_radius)
+            h, grad_h, L_f_h, L_g_h = cbf_func_jit(agent.dynamics, agent.pos, other_agent.pos, safe_radius)
+            cbf_dict[other_agent.id] = {"h": h, "grad_h": grad_h, "L_f_h": L_f_h, "L_g_h": L_g_h}
+    if timing is not None:
+        timing["eval_cbf_funcs"] = timing.get("eval_cbf_funcs", 0.0) + (time.perf_counter() - t0)
 
-    conflict_dict = combine_conflict_data(agent, clf_dict, cbf_dict, gauss_scale_factor)
+    t0 = time.perf_counter()
+    conflict_dict = combine_conflict_data(agent, clf_dict, cbf_dict, gauss_scale_factor, timing=timing)
+    if timing is not None:
+        timing["combine_conflict_data"] = timing.get("combine_conflict_data", 0.0) + (time.perf_counter() - t0)
 
     return conflict_dict, clf_dict, cbf_dict
