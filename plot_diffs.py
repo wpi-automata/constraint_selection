@@ -3,17 +3,22 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 
+
 def load_no_cbf_compare_csv(path):
     """
     Loads a CSV like:
 
-    ,Run #,No Switch No CBF,No Switch,ssd_init_poses,ssd_goals,Diff,,,,
+    ,Run #,No Switch No CBF,No Switch,sdd_init_poses,sdd_goals,Diff,,,,
     ,0,172,187,0.41,1.22,15,,,,
     ...
 
     Returns:
       headers: list[str] (keeps only the meaningful columns)
       data:    np.ndarray shape (N, D) floats (NaN where missing)
+
+    NOTE:
+      - First meaningful column is assumed to be runs.
+      - This loader does NOT rely on specific header names besides finding the header row.
     """
     with open(path, "r", newline="") as f:
         rows = list(csv.reader(f))
@@ -33,7 +38,7 @@ def load_no_cbf_compare_csv(path):
     keep_cols = [j for j, h in enumerate(raw_header) if h != ""]
     headers = [raw_header[j] for j in keep_cols]
 
-    # Parse subsequent rows that look like data (Run # is numeric)
+    # Parse subsequent rows that look like data (Run # is numeric in first kept column)
     data_rows = []
     for row in rows[header_idx + 1 :]:
         if not row or all(c.strip() == "" for c in row):
@@ -46,13 +51,13 @@ def load_no_cbf_compare_csv(path):
         # Extract kept columns
         kept = [row[j].strip() for j in keep_cols]
 
-        # Must have a numeric Run # in the first kept column
+        # Must have a numeric run index in the first kept column
         try:
             float(kept[0])
         except Exception:
             continue
 
-        # Convert to float; blanks -> NaN
+        # Convert to float; blanks/non-numeric -> NaN
         vals = []
         for x in kept:
             if x == "":
@@ -62,6 +67,7 @@ def load_no_cbf_compare_csv(path):
                     vals.append(float(x))
                 except Exception:
                     vals.append(np.nan)
+
         data_rows.append(vals)
 
     if not data_rows:
@@ -72,26 +78,28 @@ def load_no_cbf_compare_csv(path):
 
 
 def main():
-    csv_path = "time_delay_comp_150.csv" # "no_cbf_compare.csv"  # <-- change if needed
+    csv_path = "time_delay_comp_150.csv"
     headers, data = load_no_cbf_compare_csv(csv_path)
 
-    # Column indices
-    col_idx = {h: i for i, h in enumerate(headers)}
-    run_col = col_idx["Run #"]
+    if data.shape[1] < 3:
+        raise ValueError(f"Expected at least 3 columns (run + col2 + col3). Got {data.shape[1]}.")
 
-    # Columns to plot (exclude Run #)
-    plot_cols = [i for i, h in enumerate(headers) if h != "Run #"]
+    # Positional assumptions (NO hardcoded names)
+    run_col = 0
+    col2 = 1
+    col3 = 2
 
-    # Enforce NaN-free rows for specific columns (these are the ones you care about)
-    required = ["No Switch No CBF", "No Switch", "ssd_init_poses", "ssd_goals", "Diff"]
-    req_cols = [col_idx[c] for c in required]
+    # Columns to plot (exclude runs)
+    plot_cols = list(range(1, data.shape[1]))
+
+    # Rows must be NaN-free for col2 and col3 (the ones you care about)
+    req_cols = [col2, col3]
     mask = ~np.isnan(data[:, req_cols]).any(axis=1)
     data = data[mask]
 
-    # Extract named arrays
-    diff = data[:, col_idx["Diff"]]
-    ssd_init = data[:, col_idx["ssd_init_poses"]]
-    ssd_goals = data[:, col_idx["ssd_goals"]]
+    # Named arrays
+    x2 = data[:, col2]  # "col2"
+    x3 = data[:, col3]  # "col3"
 
     # -------------------------------
     # 1) Histograms (Figure 1)
@@ -100,25 +108,25 @@ def main():
     ncols = 3
     nrows = int(np.ceil(num / ncols))
     plt.figure(figsize=(5 * ncols, 3 * nrows))
+
     for k, j in enumerate(plot_cols, start=1):
         ax = plt.subplot(nrows, ncols, k)
         x = data[:, j]
-        
-        # Quartiles
+
         q25, q50, q75 = np.percentile(x, [25, 50, 75])
-        # plt.axvline(q25, linestyle="--", label="Q1")
-        ax.axvline(q50, linestyle="-",  label="Median", color="black")
-        # plt.axvline(q75, linestyle="--", label="Q3")
+        ax.axvline(q50, linestyle="-", label="Median", color="black")
         ax.axvspan(q25, q75, alpha=0.2, label="IQR", color="red", zorder=3)
 
-        counts, bin_edges, _ = plt.hist(x, bins=15, color="grey", edgecolor="black")
+        counts, bin_edges, _ = ax.hist(x, bins=15, color="grey", edgecolor="black")
         ax.set_xticks(bin_edges)
-        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.1f}"))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.1f}"))
 
-        ax.set_title(headers[j])
+        # Prefer actual header, fallback to Column j
+        title = headers[j] if j < len(headers) and headers[j].strip() else f"Column {j}"
+        ax.set_title(title)
         ax.legend()
 
-    plt.suptitle("Histograms of Metrics (excluding Run #)")
+    plt.suptitle("Histograms of Metrics (excluding Run column)")
     plt.tight_layout()
 
     # -------------------------------
@@ -134,102 +142,98 @@ def main():
     ax.axvline(q50, linestyle="-", color="black", label="Median")
     ax.axvspan(q25, q75, alpha=0.2, color="red", label="IQR", zorder=3)
 
-    counts, bin_edges, _ = ax.hist(
-        x, bins=25, color="grey", edgecolor="black"
-    )
-
+    counts, bin_edges, _ = ax.hist(x, bins=25, color="grey", edgecolor="black")
     ax.set_xticks(bin_edges)
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.1f}"))
 
-    ax.set_title("Diff [CBF - No CBF]")
+    last_title = headers[j] if j < len(headers) and headers[j].strip() else f"Column {j}"
+    ax.set_title(last_title)
     ax.legend()
 
     plt.tight_layout()
 
-
     # -------------------------------
-    # 2) Box plots (Figure 2, 3 subplots)
+    # 3) Box plots (Figure 3, 3 subplots)
     # -------------------------------
     plt.figure(figsize=(10, 4))
 
-    # (1) No Switch No CBF vs No Switch
+    # (1) col2 vs col3
     plt.subplot(1, 3, 1)
-    plt.boxplot(
-        [
-            data[:, col_idx["No Switch No CBF"]],
-            data[:, col_idx["No Switch"]],
-        ],
-        labels=["No Switch No CBF", "No Switch"],
-        showfliers=True,
-    )
-    plt.title("Completion Iterations")
+    plt.boxplot([x2, x3], labels=["col2", "col3"], showfliers=True)
+    plt.title("Completion Iterations (col2 vs col3)")
 
-    # (2) SSD init poses vs SSD goals
+    # (2) "SDD" pair if available: use columns 3 and 4 if they exist
+    # Rename in plot text as SDD (Standard Distance Deviation)
     plt.subplot(1, 3, 2)
-    plt.boxplot(
-        [
-            data[:, col_idx["ssd_init_poses"]],
-            data[:, col_idx["ssd_goals"]],
-        ],
-        labels=["ssd_init_poses", "ssd_goals"],
-        showfliers=True,
-    )
-    plt.title("Spatial Dispersion (SDD)")
+    if data.shape[1] >= 5:
+        sdd_init = data[:, 3]
+        sdd_goals = data[:, 4]
+        plt.boxplot([sdd_init, sdd_goals], labels=["sdd_init_poses", "sdd_goals"], showfliers=True)
+        plt.title("Spatial Dispersion (SDD)")
+    else:
+        plt.text(0.5, 0.5, "No SDD columns (need >= 5 cols)", ha="center", va="center")
+        plt.axis("off")
 
-    # (3) Diff only
+    # (3) Diff if available: use column 5 if it exists, otherwise last column
     plt.subplot(1, 3, 3)
-    plt.boxplot(
-        data[:, col_idx["Diff"]],
-        labels=["Diff"],
-        showfliers=True,
-    )
-    plt.title("Diff: No Switching (CBF − No CBF)")
+    diff_col = 5 if data.shape[1] > 5 else plot_cols[-1]
+    diff = data[:, diff_col]
+    plt.boxplot(diff, labels=["Diff"], showfliers=True)
+    plt.title("Diff")
 
     plt.suptitle("Box Plots by Metric Group")
     plt.tight_layout()
 
     # --------------------------
-    # 4) Scatter: Diff vs ssd_goals
+    # 4) Scatter + 3D surface using SDD and Diff (if available)
     # -------------------------------
-    plt.figure(figsize=(8, 4))
+    if data.shape[1] >= 6:
+        sdd_init = data[:, 3]
+        sdd_goals = data[:, 4]
+        diff = data[:, 5]
 
-    # Diff vs ssd_init_poses
-    plt.subplot(1, 2, 1)
-    plt.scatter(ssd_init, diff, s=20)
-    plt.axhline(0)
-    plt.xlabel("SDD (init poses)")
-    plt.ylabel("Diff")
-    plt.title("Diff vs SDD (Init Poses)")
+        # Ensure finite rows for these plots
+        mask2 = ~np.isnan(np.c_[sdd_init, sdd_goals, diff]).any(axis=1)
+        sdd_init = sdd_init[mask2]
+        sdd_goals = sdd_goals[mask2]
+        diff = diff[mask2]
 
-    # Diff vs ssd_goals
-    plt.subplot(1, 2, 2)
-    plt.scatter(ssd_goals, diff, s=20)
-    plt.axhline(0)
-    plt.xlabel("SDD (goals)")
-    plt.ylabel("Diff")
-    plt.title("Diff vs SSD (Goals)")
+        plt.figure(figsize=(8, 4))
 
-    plt.tight_layout()
+        plt.subplot(1, 2, 1)
+        plt.scatter(sdd_init, diff, s=20)
+        plt.axhline(0)
+        plt.xlabel("SDD (init poses)")
+        plt.ylabel("Diff")
+        plt.title("Diff vs SDD (Init Poses)")
 
-    fig = plt.figure(figsize=(7, 5))
-    ax = fig.add_subplot(111, projection="3d")
+        plt.subplot(1, 2, 2)
+        plt.scatter(sdd_goals, diff, s=20)
+        plt.axhline(0)
+        plt.xlabel("SDD (goals)")
+        plt.ylabel("Diff")
+        plt.title("Diff vs SDD (Goals)")
 
-    surf = ax.plot_trisurf(
-        ssd_init,
-        ssd_goals,
-        diff,
-        cmap="coolwarm",
-        linewidth=0.2,
-    )
+        plt.tight_layout()
 
-    ax.set_xlabel("SSD (init poses)")
-    ax.set_ylabel("SSD (goals)")
-    ax.set_zlabel("Diff")
-    ax.set_title("Diff surface over SSD space")
+        fig = plt.figure(figsize=(7, 5))
+        ax = fig.add_subplot(111, projection="3d")
 
-    fig.colorbar(surf, ax=ax, shrink=0.6, label="Diff")
+        surf = ax.plot_trisurf(
+            sdd_init,
+            sdd_goals,
+            diff,
+            cmap="coolwarm",
+            linewidth=0.2,
+        )
 
-    plt.tight_layout()
+        ax.set_xlabel("SDD (init poses)")
+        ax.set_ylabel("SDD (goals)")
+        ax.set_zlabel("Diff")
+        ax.set_title("Diff surface over SDD space")
+
+        fig.colorbar(surf, ax=ax, shrink=0.6, label="Diff")
+        plt.tight_layout()
 
     plt.show()
 
