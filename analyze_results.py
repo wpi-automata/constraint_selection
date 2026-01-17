@@ -415,7 +415,9 @@ if __name__ == "__main__":
 
     # plot_completion_times(aligned_time_results)
 
-    cases = ["no_switch_9_a_5_g", "cos_sim_best_9_a_5_g"]#, "cos_sim_best", "cos_sim_mean"]
+    sub_case = "15_a_10_g"
+
+    cases = [f"no_switch_{sub_case}", f"cos_sim_best_{sub_case}"]#, "cos_sim_best", "cos_sim_mean"]
 
     for case in cases:
         print(case)
@@ -423,7 +425,7 @@ if __name__ == "__main__":
         print_sim_completion_iters(parent, case, max_i)
     
         data = read_init_poses_and_goals(parent, case, max_i)
-        # save_sdd_csv(data, "time_delay_100_sdd.csv")
+        save_sdd_csv(data, f"CSVs/{sub_case}_sdd.csv")
 
         # Example: get run 7
         # run7_init = data[7]["init_poses"]
