@@ -1,9 +1,11 @@
 import os
 import matplotlib.pyplot as plt
 from pathlib import Path
+import numpy as np
 
 import os
 import re
+import csv
 
 def analyze_conflicts(parent_dir, cases):
 
@@ -313,21 +315,97 @@ def print_sim_completion_iters(base_folder, case_name, max_i):
             content = f.read()
 
         match = pattern.search(content)
-        # if match:
-        #     k = match.group(1)
-        #     print(f"[{i}] Sim completed at k = {k}")
-        # else:
-        #     print(f"[{i}] Sim completion not found")
         if match:
             k = match.group(1)
             print(f"{k}")
         else:
             print(f"[{i}] Sim completion not found")
 
+def _parse_array_list_block(block_text: str):
+    """
+    Given text like:
+      [array([0.195, 0.861]), array([0.411, 0.18 ])]
+    return: [np.array([..]), np.array([..]), ...]
+    """
+    # Grab contents inside each array([ ... ])
+    inner = re.findall(r"array\(\s*\[\s*([^\]]+?)\s*\]\s*\)", block_text, flags=re.DOTALL)
+    out = []
+    for s in inner:
+        # Extract floats (handles spaces, newlines, - signs, scientific notation)
+        nums = re.findall(r"[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?", s)
+        out.append(np.array([float(v) for v in nums], dtype=float))
+    return out
+
+def read_init_poses_and_goals(base_folder, case_name, max_i, filename="sim_params.txt", verbose=False):
+    """
+    Looks for:
+      base_folder/case_name/i/sim_params.txt
+    Extracts init_poses and goals (lists of numpy arrays).
+    Returns dict: {i: {"init_poses": [...], "goals": [...]}} for successful parses.
+    """
+    results = {}
+
+    for i in range(max_i):
+        path = os.path.join(base_folder, case_name, str(i), filename)
+        if not os.path.isfile(path):
+            if verbose:
+                print(f"[{i}] {filename} not found")
+            continue
+
+        with open(path, "r") as f:
+            content = f.read()
+
+        # Extract the bracketed list for each key (non-greedy)
+        m_init = re.search(r"'init_poses'\s*:\s*(\[[\s\S]*?\])\s*,\s*'goals'\s*:", content)
+        m_goals = re.search(r"'goals'\s*:\s*(\[[\s\S]*?\])\s*,\s*'goal_assignments'\s*:", content)
+
+        if not m_init or not m_goals:
+            if verbose:
+                print(f"[{i}] Could not find init_poses/goals blocks")
+            continue
+
+        init_block = m_init.group(1)
+        goals_block = m_goals.group(1)
+
+        init_poses = _parse_array_list_block(init_block)
+        goals = _parse_array_list_block(goals_block)
+
+        if verbose:
+            print(f"[{i}] init_poses: {len(init_poses)} arrays, goals: {len(goals)} arrays")
+
+        results[i] = {"init_poses": init_poses, "goals": goals}
+
+    return results
+
+def standard_distance_deviation(points: np.ndarray) -> float:
+    points = np.asarray(points, dtype=float)
+    c = points.mean(axis=0)
+    sq_dists = np.sum((points - c)**2, axis=1)
+    return float(np.sqrt(np.mean(sq_dists)))
+
+def save_sdd_csv(data: dict, csv_path: str):
+    """
+    data: {run_idx: {"init_poses": [...], "goals": [...]}}
+
+    CSV columns:
+    run_idx, sdd_init_poses, sdd_goals
+    """
+    with open(csv_path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["run_idx", "sdd_init_poses", "sdd_goals"])
+
+        for run_idx in sorted(data.keys()):
+            init_pts = np.array(data[run_idx]["init_poses"])
+            goal_pts = np.array(data[run_idx]["goals"])
+
+            sdd_init = standard_distance_deviation(init_pts)
+            sdd_goals = standard_distance_deviation(goal_pts)
+
+            writer.writerow([run_idx, sdd_init, sdd_goals])
 
 if __name__ == "__main__":
     # parent = str(Path.home() / "Projects/constraint_selection/Results/batch")
-    parent = str(Path.cwd() / "Results" / "batch")
+    parent = str(Path.cwd() / "Results" / "batch" / "more_agents_more_goals")
     # cases = ["no_switch", "barrier", "cos_sim", "mixed"]
     
     # time_results = extract_completion_times(parent, cases)
@@ -337,8 +415,16 @@ if __name__ == "__main__":
 
     # plot_completion_times(aligned_time_results)
 
-    cases = ["no_switch", "cos_sim_best", "cos_sim_mean"]
+    cases = ["no_switch_9_a_5_g", "cos_sim_best_9_a_5_g"]#, "cos_sim_best", "cos_sim_mean"]
 
     for case in cases:
         print(case)
-        print_sim_completion_iters(parent, case, 50)
+        max_i = 100
+        print_sim_completion_iters(parent, case, max_i)
+    
+        data = read_init_poses_and_goals(parent, case, max_i)
+        # save_sdd_csv(data, "time_delay_100_sdd.csv")
+
+        # Example: get run 7
+        # run7_init = data[7]["init_poses"]
+        # run7_goals = data[7]["goals"]
