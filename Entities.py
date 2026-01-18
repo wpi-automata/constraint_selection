@@ -189,19 +189,19 @@ class Agent(Entity):
 
         for clf_id, clf_data in candidate_CLFs_dict.items():
             cos_vals = list(clf_data["cos_sim_dict"].values())
-            if self.case == "cos_sim_best":
-                min_cos = min(cos_vals)
 
-                if min_cos <= (1 - self.similarity_angle_threshold): # If mininum cos_sim value in this list does not meet the requirement, then no cos_sim value will.
-                    valid_CLFs[clf_id] = min_cos
+            if len(cos_vals) > 0:
+                if self.case == "cos_sim_best":
+                    min_cos = min(cos_vals)
 
-            elif self.case == "cos_sim_mean":
-                min_cos = sum(cos_vals)/len(cos_vals)
+                    if min_cos <= (1 - self.similarity_angle_threshold): # If mininum cos_sim value in this list does not meet the requirement, then no cos_sim value will.
+                        valid_CLFs[clf_id] = min_cos
 
-                if min_cos <= (1 - self.similarity_angle_threshold)/2.0:
-                    valid_CLFs[clf_id] = min_cos
-            
-            
+                elif self.case == "cos_sim_mean":
+                    min_cos = sum(cos_vals)/len(cos_vals)
+
+                    if min_cos <= (1 - self.similarity_angle_threshold)/2.0:
+                        valid_CLFs[clf_id] = min_cos
 
         if not len(valid_CLFs) == 0: # No candidate CLF found, probably only 1 goal left that is conflicted
             best_clf_id = min(valid_CLFs, key=valid_CLFs.get)
@@ -234,7 +234,6 @@ class Agent(Entity):
                 self.last_switch_time = k*self.dt
 
             else:
-
                 time_condition = k*self.dt - self.last_switch_time >= self.min_dwell_time_threshold
 
                 if time_condition is True:
@@ -249,6 +248,7 @@ class Agent(Entity):
                     self.grad_V = candidate_CLFs_dict[best_clf_id]["grad_V"]
                     self.cos_sim = min_cos
                     self.last_switch_time = k*self.dt
+
         else: # Just update current clf data
             self.V = candidate_CLFs_dict[self.current_clf]["V"]
             self.L_f_V = candidate_CLFs_dict[self.current_clf]["L_f_V"]

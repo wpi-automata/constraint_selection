@@ -36,7 +36,7 @@ def _get_pdf_val(gauss_scale_factor, h):
 
 get_pdf_val_jit = jax.jit(_get_pdf_val, backend="cpu")
 
-def combine_conflict_data(agent: Agent, clf_dict, cbf_data_dict, gauss_scale_factor: float, timing=None):
+def combine_conflict_data(agent: Agent, agent_list, clf_dict, cbf_data_dict, gauss_scale_factor: float, timing=None):
     conflict_dict = {}
 
     for goal_id, data in clf_dict.items():
@@ -70,7 +70,8 @@ def combine_conflict_data(agent: Agent, clf_dict, cbf_data_dict, gauss_scale_fac
             if timing is not None:
                 timing["combine_D"] = timing.get("combine_D", 0.0) + (time.perf_counter() - t0)
 
-            conflict_dict[goal_id]["cos_sim_dict"][CBF_id] = D
+            if not all(agent_list[CBF_id].goal_completion_dict.values()): # Don't store this goal-other_agent conflict if other_agent has completed all it's goals (I.E., other agent is going to stay at this goal forever)
+                conflict_dict[goal_id]["cos_sim_dict"][CBF_id] = D
 
     return conflict_dict
 
@@ -90,14 +91,13 @@ def get_conflict_dict(agent: Agent, agent_list: list[Agent], safe_radius: float,
     t0 = time.perf_counter()
     for other_agent in agent_list:
         if agent is not other_agent:
-            # cbf_func = partial(cbf, obstacle=other_agent.pos, safe_radius=safe_radius)
             h, grad_h, L_f_h, L_g_h = cbf_func_jit(agent.dynamics, agent.pos, other_agent.pos, safe_radius)
             cbf_dict[other_agent.id] = {"h": h, "grad_h": grad_h, "L_f_h": L_f_h, "L_g_h": L_g_h}
     if timing is not None:
         timing["eval_cbf_funcs"] = timing.get("eval_cbf_funcs", 0.0) + (time.perf_counter() - t0)
 
     t0 = time.perf_counter()
-    conflict_dict = combine_conflict_data(agent, clf_dict, cbf_dict, gauss_scale_factor, timing=timing)
+    conflict_dict = combine_conflict_data(agent, agent_list, clf_dict, cbf_dict, gauss_scale_factor, timing=timing)
     if timing is not None:
         timing["combine_conflict_data"] = timing.get("combine_conflict_data", 0.0) + (time.perf_counter() - t0)
 
