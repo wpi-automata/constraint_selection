@@ -240,15 +240,15 @@ def generate_plots(exp, logs, sim_params, save=False, output_dir=None):
     # Create one figure with 2 rows, 1 column
     fig_u, (ax_v, ax_th) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
 
-    # --- Subplot 1: v ---
-    ax_v.plot(time, u_opt_array[:, 0], label="v")
-    ax_v.set_ylabel("v")
-    ax_v.set_title("Linear velocity over time")
-    ax_v.legend(loc="best")
-    ax_v.grid(True)
+    # # --- Subplot 1: v ---
+    # ax_v.plot(time, u_opt_array[:, 0], label="v")
+    # ax_v.set_ylabel("v")
+    # ax_v.set_title("Linear velocity over time")
+    # ax_v.legend(loc="best")
+    # ax_v.grid(True)
 
     # --- Subplot 2: theta ---
-    ax_th.plot(time, u_opt_array[:, 1], label=r"$\theta$")
+    ax_th.plot(time, u_opt_array[:, 0], label=r"$\theta$")
     ax_th.set_xlabel("Time (s)")
     ax_th.set_ylabel(r"$\theta$")
     ax_th.set_title("Angular velocity over time")

@@ -1,5 +1,5 @@
 
-from dynamics import SimpleDynamics, DubinsMultCtrlDynamics
+from dynamics import SimpleDynamics, DubinsMultCtrlDynamics, DubinsDynamics
 import numpy as np
 import random
 import jax.numpy as jnp
@@ -71,7 +71,7 @@ def randomized_sim_params(seed=None):
     m = len(U_MAX)
     var_dim = m + 1
 
-    dynamics = DubinsMultCtrlDynamics() # SimpleDynamics()
+    dynamics = DubinsDynamics() # SimpleDynamics()
 
     # --- Thresholds ---
     min_dwell_time_threshold = 4.0
@@ -116,30 +116,31 @@ def randomized_sim_params(seed=None):
 def fixed_sim_params():
     # --- Simulation parameters ---
     dt = 0.1
-    N = 1000
-    clf_slack_penalty = 100.0
+    N = 4000
+    clf_slack_penalty = 1e6
     safe_radius = 0.5
-    clf_gain = 10.0
-    cbf_gain = 1.0
-    U_MAX = jnp.array([0.05, 1.0])
+    clf_gain = 1.0
+    cbf_gain = 5.0
+    # U_MAX = jnp.array([0.05, 1.0])
+    U_MAX = jnp.array([5.0])
     m = len(U_MAX)
     var_dim = m + 1
 
-    dynamics = DubinsMultCtrlDynamics() # SimpleDynamics()
+    dynamics = DubinsDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
 
     # --- Thresholds ---
     min_dwell_time_threshold = 4.0
     last_switch_time = 0.0
-    cbf_threshold = 0.00025
-    clf_completion_threshold = 0.5
+    cbf_threshold = 5.0
+    clf_completion_threshold = 0.05
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-1.0, 2.0, 0.0, 0.0])
-    goal1 = np.array([0.0, 2.0])
-    goal2 = np.array([-2.0,  2.0])
+    x_true = np.array([-10.0, -1.0, 0.25, 0.1])
+    goal1 = np.array([-1.75, -1.0])
+    goal2 = np.array([-0.5,  -1.0])
     obstacle = np.array([-1.0, -1.0])
-    u_opt = np.zeros(2)
+    u_opt = np.zeros(1)
 
     # --- Wrap everything ---
     sim_params = {

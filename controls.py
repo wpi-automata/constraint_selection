@@ -95,7 +95,6 @@ def straight_trajectory(T, y_val=0.0, lin_v=1.0):
     theta = jnp.zeros_like(T)
     return jnp.stack([x, y, theta], axis=0)
 
-
 @jax.jit
 def gain_schedule_ctrl(v_r, x, x_d, lambda1=1.0, kv=1.0, a1=1.0, a2=1.0):
     """
@@ -175,7 +174,7 @@ def vanilla_clf_dubins_2D(state, goal):
     beta = 1.0
     gamma = 1.0
 
-    V = alpha*(x - x_d)**2 + beta*(y - y_d)**2 + gamma*theta_err**2
+    V = alpha*(x - x_d)**2 + beta*(y - y_d)**2 # + gamma*theta_err**2
 
     return V
 
@@ -238,6 +237,89 @@ def clf_1D_doubleint(state, goal):
 def vanilla_cbf_circle(x, obstacle, safe_radius):
     return jnp.linalg.norm(x[:2] - obstacle) - safe_radius
 
+def dubins_goal_clf_analytical_terms(x, clf_func, goal, dynamics, clf_gain):
+    """
+    Analytical CLF terms for Dubins/unicycle goal navigation with state:
+      x = [px, py, v, theta]
+    Control:
+      u = omega (heading rate), affects theta_dot
+
+    Uses CLF:
+      V = 0.5 * ||p - p_goal||^2
+
+    Returns:
+      V:      scalar
+      LgLfV:  scalar (coefficient multiplying omega in V_ddot)
+      rhs:    scalar RHS for constraint:  LgLfV * omega <= rhs   (add +delta in QP if relaxing)
+
+    Derivation (with v = x[2]):
+      dx = px - gx, dy = py - gy
+      Vdot  = v * s
+      Vddot = v^2 + v * q * omega
+      s = dx*cos(theta) + dy*sin(theta)
+      q = -dx*sin(theta) + dy*cos(theta)
+
+    Then with second-order CLF inequality:
+      Vddot <= -k1 * Vdot - k0 * V (+ delta)
+    =>  (v*q) * omega <= -k1*(v*s) - k0*V - v^2
+    """
+    px, py, v, th = x
+    gx, gy = goal
+
+    dx = px - gx
+    dy = py - gy
+
+    # CLF
+    V = 0.5 * (dx * dx + dy * dy)
+
+    # body-frame components of position error
+    c = jnp.cos(th)
+    s = jnp.sin(th)
+
+    s_g = dx * c + dy * s                  # forward component
+    q_g = -dx * s + dy * c                 # lateral component
+
+    Vdot = v * s_g
+
+    # For Dubins with constant v, vdot = 0
+    # Vddot = v^2 + v*q_g*omega
+    LgLfV = v * q_g                         # coefficient on omega
+    Lf2V = v * v                            # drift part in Vddot
+
+    # Choose stable 2nd-order gains (critically damped default)
+    k1 = 2.0
+    k0 = 1.0
+
+    rhs = -k1 * Vdot - k0 * V - Lf2V
+
+    LgLfV = jnp.atleast_1d(LgLfV)
+    rhs   = jnp.atleast_1d(rhs)
+
+    return V, LgLfV, rhs, jnp.array([
+        px - gx,
+        py - gy,
+        0.0,
+        0.0,
+    ])
+
+
+def vanilla_clf_second_order(x, clf_func, goal, dynamics, clf_gain):
+    V = clf_func(x, goal)
+    grad_V = grad(clf_func, argnums=0)
+    grad_V_x = grad_V(x, goal)
+
+    L_f_V = lambda x: jnp.reshape(grad_V(x, goal) @ dynamics.f(x), ())
+    Lf_2_V = grad(L_f_V)(x) @ dynamics.f(x)
+    Lg_Lf_V = grad(L_f_V)(x) @ dynamics.g(x)
+
+    roots = jnp.array([-0.75]) # Manually select root to be in left half plane
+    coeff = clf_gain*jnp.poly(roots)
+
+    # rhs of # LgLfV u <= -[omega_1 omega_2].T @[V_dot V] - Lf^2V
+    rhs_V = -coeff@jnp.array([L_f_V(x), V]) - Lf_2_V 
+
+    return V, Lg_Lf_V, rhs_V, grad_V_x
+
 def vanilla_cbf_circle_higher_order(x, obstacle, safe_radius, cbf_gain, dynamics):
     """
     Given a High-Order BCBF linear inequality constraint of relative
@@ -257,20 +339,14 @@ def vanilla_cbf_circle_higher_order(x, obstacle, safe_radius, cbf_gain, dynamics
     grad_h = grad(vanilla_cbf_circle, argnums=0) # ∇h(x)
 
     L_f_h = lambda x: jnp.reshape(grad_h(x, obstacle, safe_radius) @ dynamics.f(x), ())
-    L_g_h = lambda x: grad_h(x, obstacle, safe_radius) @ dynamics.g(x)
 
     Lf_2_h = grad(L_f_h)(x) @ dynamics.f(x)
     Lg_Lf_h = grad(L_f_h)(x) @ dynamics.g(x)
     
-
     roots = jnp.array([-0.75]) # Manually select root to be in left half plane
     coeff = cbf_gain*jnp.poly(roots)
-
-    # jax.debug.print("Value: {}", coeff)
     
     rhs = coeff@jnp.array([L_f_h(x), h]) + Lf_2_h
-
-    # return rhs, cbf_gain*coeff[0]*L_f_h, cbf_gain*coeff[1]*h
 
     return h, Lg_Lf_h, rhs, grad_h(x, obstacle, safe_radius)
 

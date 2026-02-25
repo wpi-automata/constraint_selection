@@ -13,8 +13,7 @@ from deadlock_proximity import prox_func, signed_prox_func
 from plot_utils import ExperimentData, generate_plots
 
 from controls import vanilla_cbf_circle_higher_order as cbf
-from controls import vanilla_clf_dubins_2D as clf
-from sensor import ubiased_noisy_sensor as sensor
+from controls import dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
@@ -82,32 +81,24 @@ def sim(sim_params, case):
         v_y = x_dot[1]
 
         # Compute CLF components based on belief (x)
-        V1 = clf(x, goal1)
-        grad_V1_x = grad_V(x, goal1)
-        L_f_V1 = jnp.dot(grad_V1_x.T, dynamics.f(x))
-        L_g_V1 = jnp.dot(grad_V1_x.T, dynamics.g(x))
+        V1, Lg_Lf_V1, rhs_V1, grad_V1_x = second_order_clf(x, clf, goal1, dynamics, clf_gain)
 
-        V2 = clf(x, goal2)
-        grad_V2_x = grad_V(x, goal2)
-        L_f_V2 = jnp.dot(grad_V2_x.T, dynamics.f(x))
-        L_g_V2 = jnp.dot(grad_V2_x.T, dynamics.g(x))
+        V2, Lg_Lf_V2, rhs_V2, grad_V2_x = second_order_clf(x, clf, goal2, dynamics, clf_gain)
 
         # Compute CBF components based on belief (x)
         h, Lg_Lf_h, rhs, grad_h_x = cbf(x, obstacle, safe_radius, cbf_gain, dynamics)
 
-        return v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs
-
-            # 3. Change code throughout to accomodate extra dimensions in state (v, theta)
+        return v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs
 
     # In the beginning, select the CLF that's easier to reach
     V = None
-    L_f_V = None
-    L_g_V = None
+    Lg_Lf_V = None
+    rhs_V = None
     grad_V_value = None
     similarity_angle = None
 
     CLFs = [1, 2]
-    v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, grad_V1, grad_V2, grad_h_x, h, Lg_Lf_h, rhs = get_function_values(x_true, u_opt)
+    v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs = get_function_values(x_true, u_opt)
 
     clf_values = np.array([V1, V2])
     reached_goal = [False, False]
@@ -123,16 +114,16 @@ def sim(sim_params, case):
     if V2 < V1:
         current_clf = CLFs[1]
         V = V2
-        L_f_V = L_f_V2
-        L_g_V = L_g_V2
-        grad_V_value = grad_V2
+        Lg_Lf_V = Lg_Lf_V2
+        rhs_V = rhs_V2
+        grad_V_value = grad_V2_x
         similarity_angle = D2
     else:
         current_clf = CLFs[0]
         V = V1
-        L_f_V = L_f_V1
-        L_g_V = L_g_V1
-        grad_V_value = grad_V1
+        Lg_Lf_V = Lg_Lf_V1
+        rhs_V = rhs_V1
+        grad_V_value = grad_V1_x
         similarity_angle = D1
 
     combined_condition = False
@@ -156,25 +147,22 @@ def sim(sim_params, case):
     goal_switches = {}
     goal_switches[0] = current_clf
 
-    def solve_qp(V, L_f_V, L_g_V, h, Lg_Lf_h, rhs):
+    def solve_qp(V, Lg_Lf_V, rhs_V, h, Lg_Lf_h, rhs):
         # QP Matrices
         Q = jnp.eye(var_dim)
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
-
-        v_nom = U_MAX[0]
-        theta_nom = 0.0  
-        u_nom = jnp.array([v_nom, theta_nom])
+        u_nom = jnp.array([0.0])
 
         c = jnp.append(-2.0*u_nom.flatten(), 0.0) # for no u_nom, set linear cost c = jnp.zeros(3) 
         
         A = jnp.vstack([
-            jnp.concatenate((L_g_V, jnp.array([-1.0])))[None, :],
+            jnp.concatenate((Lg_Lf_V, jnp.array([-1.0])))[None, :],  # LgLfV u <= -[omega_1 omega_2].T @[V_dot V] - Lf^2V
             jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :], # LHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
             jnp.eye(var_dim)
         ])
     
         u = jnp.hstack([
-            (-L_f_V - clf_gain * V).squeeze(),
+            (rhs_V + 1e-6).squeeze(),
             (rhs).squeeze(), # RHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
             U_MAX, 
             jnp.inf # no upper limit on slack
@@ -203,7 +191,7 @@ def sim(sim_params, case):
         # Get reading from sensor
         x_measured = x_true # sensor(x_true, t, std=0.001)
 
-        v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, grad_V1, grad_V2, grad_h_x, h, Lg_Lf_h, rhs = get_function_values_cpu(x_measured, u_opt)
+        v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs = get_function_values_cpu(x_measured, u_opt)
 
         clf_values[0] = V1
         clf_values[1] = V2
@@ -215,31 +203,17 @@ def sim(sim_params, case):
         D2 = signed_prox_func(x_measured, 
                 clf=fixed_goal_clf2,
                 grad_h = grad_h_x)
-        
-        # D1 = prox_func(x_measured, 
-        #         Q=jnp.eye(len(x_measured)),
-        #         clf=fixed_goal_clf1,
-        #         f=dynamics.f(x_measured),
-        #         g=dynamics.g(x_measured),
-        #         grad_h = grad_h_x)
-        
-        # D2 = prox_func(x_measured, 
-        #         Q=jnp.eye(len(x_measured)),
-        #         clf=fixed_goal_clf2,
-        #         f=dynamics.f(x_measured),
-        #         g=dynamics.g(x_measured),
-        #         grad_h = grad_h_x)
 
         v_x_list.append(v_x)
         v_y_list.append(v_y)
         D_list.append([D1, D2])
         grad_h_list.append(grad_h_x)
 
-        if V is None and L_f_V is None and L_g_V is None and similarity_angle is None:
+        if V is None and Lg_Lf_V is None and rhs_V is None and similarity_angle is None:
             V = V1
-            L_f_V = L_f_V1
-            L_g_V = L_g_V1
-            grad_V_value = grad_V1
+            Lg_Lf_V = Lg_Lf_V1
+            rhs_V = rhs_V1
+            grad_V_value = grad_V1_x
             similarity_angle = D1
 
         g_list.append(dynamics.g(x_measured))
@@ -300,25 +274,26 @@ def sim(sim_params, case):
 
         if current_clf == CLFs[0]:
             V = V1
-            L_f_V = L_f_V1
-            L_g_V = L_g_V1
-            grad_V_value = grad_V1
+            Lg_Lf_V = Lg_Lf_V1
+            rhs_V = rhs_V1
+            grad_V_value = grad_V1_x
             similarity_angle = D1
-
         elif current_clf == CLFs[1]:
             V = V2
-            L_f_V = L_f_V2
-            L_g_V = L_g_V2
-            grad_V_value = grad_V2
+            Lg_Lf_V = Lg_Lf_V2
+            rhs_V = rhs_V2
+            grad_V_value = grad_V2_x
             similarity_angle = D2
         
-        L_f_V_list.append(L_f_V)
-        L_g_V_list.append(L_g_V)
+        # L_f_V_list.append(L_f_V)
+        # L_g_V_list.append(L_g_V)
         grad_V_list.append(grad_V_value)
         
-        sol = solve_qp_cpu(V, L_f_V, L_g_V, h, Lg_Lf_h, rhs)
+        sol = solve_qp_cpu(V, Lg_Lf_V, rhs_V, h, Lg_Lf_h, rhs)
+        # Lg_Lf_V_list.append(Lg_Lf_V)
+        # rhs_V_list.append(rhs_V)
 
-        u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
+        u_sol = jnp.array(sol.primal[0][:-1]).reshape(-1, 1)
         u_opt = jnp.clip(u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
 
         u_opt_list.append(u_opt)
@@ -342,6 +317,13 @@ def sim(sim_params, case):
         key=lambda x: x[1]  # sort by k
     )
 
+    # plt.figure()
+    # plt.plot(np.array(Lg_Lf_V_list), label="Lg_Lf_V")
+    # plt.plot(np.array(rhs_V_list), label="rhs_V")
+    # plt.xlabel("timestamp")
+    # plt.ylabel("value")
+    # plt.grid(True)
+
     exp_data = ExperimentData(
         x_traj=np.array(x_traj),
         goal1=goal1,
@@ -362,7 +344,7 @@ def sim(sim_params, case):
         grad_h_list=grad_h_list,
         grad_V_list=grad_V_list,
         g_list=g_list,
-        D_list=D_list,
+        D_list=D_list
     )
 
     return exp_data, logs
