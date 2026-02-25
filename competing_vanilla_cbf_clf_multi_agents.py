@@ -20,10 +20,11 @@ from Entities import Agent
 import matplotlib
 
 import time
+import gc
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
-def sim(sim_params, case, no_cbf = False, profile_time = False):
+def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = False):
 
     (
         dt, N, clf_slack_penalty, safe_radius,
@@ -265,15 +266,18 @@ def sim(sim_params, case, no_cbf = False, profile_time = False):
 
     logs.append(f"[Sim Completion] at k = {completion_iter}")
 
-    _, _, anim = animate_multi_agents(agent_list,
-                                          goals,
-                                          safe_radius,
-                                          sim_data,
-                                          goal_completion_threshold)
+    anim = None
+
+    if return_anim:
+        _, _, anim = animate_multi_agents(agent_list,
+                                            goals,
+                                            safe_radius,
+                                            sim_data,
+                                            goal_completion_threshold)
 
     return agent_list, sim_data, goals, logs, anim
 
-def batch(start_idx = 25, end_idx = 50, case="cos_sim", no_cbf = False):
+def batch(indices, case="cos_sim", no_cbf = False):
     base_dir = os.path.join(os.getcwd(), "Results")
     os.makedirs(base_dir, exist_ok=True)
 
@@ -281,10 +285,13 @@ def batch(start_idx = 25, end_idx = 50, case="cos_sim", no_cbf = False):
     matplotlib.use("Agg") # Non-interactive
 
     # tqdm progress bar over all experiments
-    for i in tqdm(range(start_idx, end_idx), desc="Randomized experiments", unit="exp"):
+    for i in tqdm(indices, desc="Randomized experiments", unit="exp"):
         
         sim_params = randomized_multi_agent_sim_params(i)
-        agent_list, sim_data, goals, logs, anim = sim(sim_params, case, no_cbf)
+        # agent_list, sim_data, goals, logs, anim = sim(sim_params, case, return_anim=False, no_cbf=no_cbf)
+        _, _, _, logs, _ = sim(sim_params, case, return_anim=False, no_cbf=no_cbf)
+
+        gc.collect()
 
         # Prepare output folder
         exp_dir = os.path.join(base_dir, "batch", case, str(i))
@@ -297,7 +304,7 @@ def batch(start_idx = 25, end_idx = 50, case="cos_sim", no_cbf = False):
 
         tqdm.write(f"Saved results for experiment {i} → {exp_dir}")
 
-    print(f"\nAll {end_idx-start_idx} experiments completed. Results saved in {base_dir}")
+    print(f"\nAll {len(indices)} experiments completed. Results saved in {base_dir}")
 
 def main(case, save=False, no_cbf = False, time_delay=False):
     sim_params = fixed_multi_sim_params()
@@ -307,15 +314,17 @@ def main(case, save=False, no_cbf = False, time_delay=False):
     # generate_multi_agent_plots(agent_list, sim_data, goals, save)
 
 if __name__ == "__main__":
-    RUN_BATCH = False  # set False to run single experiment
+    RUN_BATCH = True  # set False to run single experiment
 
-    # case_list = ["cos_sim_mean", "no_switch", "cos_sim_best"]
-    case_list = ["cos_sim_best"]
+    case_list = ["no_switch"] # ["cos_sim_mean", "no_switch", "cos_sim_best"]
     no_cbf = False
 
+    # indices = range(0, 500)
+    indices = [281, 282, 284, 286, 287, 289, 293, 294, 295, 299, 300, 302, 304, 305, 322, 324, 325, 328, 332, 334, 337, 338, 339, 341, 343, 346, 352, 359, 361, 362, 365, 366, 370, 371, 372, 375, 376, 378, 388, 389, 390, 391, 393, 396, 397, 399, 403, 404, 405, 408, 409, 411, 413, 416, 418, 419, 423, 424, 425, 428, 429, 432, 435, 439, 443, 447, 450, 452, 453, 454, 455, 457, 458, 464, 465, 469, 474, 479, 482, 483, 490, 492, 493]
+    
     if RUN_BATCH:
         for case in case_list:
-            print(f"------- Case ------- {case}")
-            batch(start_idx = 0, end_idx = 71, case=case, no_cbf=no_cbf) # no_switch, barrier, cos_sim, mixed
+            print(f"------ Case ------- {case}")
+            batch(indices, case=case, no_cbf=no_cbf) # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim_best", save=False, no_cbf=no_cbf)
