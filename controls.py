@@ -235,7 +235,7 @@ def clf_1D_doubleint(state, goal):
 
 # CBF: h(x) = ||x - obstacle||^2 - safe_radius^2
 def vanilla_cbf_circle(x, obstacle, safe_radius):
-    return jnp.linalg.norm(x[:2] - obstacle) - safe_radius
+    return jnp.linalg.norm(x[:2] - obstacle) ** 2 - safe_radius ** 2
 
 def dubins_goal_clf_analytical_terms(x, clf_func, goal, dynamics, clf_gain):
     """

@@ -10,7 +10,7 @@ from jaxopt import BoxOSQP as OSQP
 from sim_setup import *
 from deadlock_proximity import prox_func, signed_prox_func
 
-from plot_utils import ExperimentData, generate_plots
+from plot_utils import ExperimentData, generate_plots, sim_info
 
 from controls import vanilla_cbf_circle_higher_order as cbf
 from controls import dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
@@ -372,10 +372,11 @@ def batch(N=3, case="cos_sim"):
 
     print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
 
-def main(case):
+def main(case, exp_dir = "Results"):
     sim_params = fixed_sim_params()
     exp_data, logs = sim(sim_params, case)
-    generate_plots(exp_data, logs, sim_params, save=False)
+    generate_plots(exp_data, save=False, output_dir=exp_dir, plot=["traj"])
+    sim_info(sim_params, logs, save=False, output_dir=exp_dir)
 
 if __name__ == "__main__":
 

@@ -1,6 +1,33 @@
 import jax.numpy as jnp
 from functools import partial
 import jax
+from abc import ABC
+
+
+class ControlAffineDynamics(ABC):
+    def __init__(self, Q=None):
+        Q: jnp.ndarray
+        """
+        Base class for dynamics.
+
+        Args:
+            Q (jnp.ndarray, optional): Process covariance matrix. Defaults to None.
+        """
+        self.state_dim=0
+        self.name="Control Affine Dynamics"
+        if Q is None:
+            self.Q = jnp.eye(self.state_dim)
+        else:
+            self.Q = Q
+
+        def f(self, x):
+            pass
+        
+        def g(self, x):
+            pass
+        
+        def x_dot(self, x, u):
+            pass
 
 class SingleIntegrator1D:
     """1D Single Integrator Dynamics with Drift: dx/dt = a * x + u"""
@@ -51,13 +78,14 @@ class NonLinearSingleIntegrator1D:
     def x_dot(self, x, u):
         return self.f(x)+ self.g(x) @ u
 
-class SimpleDynamics:
+class SimpleDynamics(ControlAffineDynamics):
     """Simple system dynamics: dx/dt = f(x) + g(x) u"""
     
     def __init__(self, Q=None):
         self.state_dim = 2
         self.f_matrix = jnp.zeros((2, 2))
         self.g_matrix = jnp.array([[1, 0], [0, 1]])  # Identity control matrix
+        self.name = "Simple Dynamics"
         if Q is None:
             self.Q = jnp.eye(self.state_dim)*0 
         else:
@@ -115,12 +143,41 @@ class LinearDoubleIntegrator1D:
 
         # Reshape u to ensure it has atleast 1 column - for compatibility with sim code
         return (self.f(x) + self.g(x) @ (u.reshape(u.shape[0], -1))).reshape(x.shape)
+
+
+class LinearDoubleIntegrator2D:
+
+    """
+        X = [x y x_dot y_dot]
+    """
+
+    def __init__(self, Q=None):
+        self.state_dim = 4
+        self.name = "Linear Double Integrator 2D"
+
+    def f(self, X):
+
+        x_dot = X[2]
+        y_dot = X[3]
+
+        return jnp.array([x_dot, y_dot, 0.0, 0.0]).T
+
+
+    def g(self, X):
+
+        return jnp.array([[0.0, 0.0], [0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+
+
+    def x_dot(self, x, u):
+
+        return (self.f(x) + self.g(x) @ (u.reshape(u.shape[0], -1))).reshape(x.shape)
     
 class NonlinearSingleIntegrator:
     """Nonlinear single integrator dynamics: dx/dt = f(x) + g(x) u"""
     
     def __init__(self, Q=None):
         self.state_dim = 2
+        self.name = "Nonlinear Single Integrator"
         if Q is None:
             self.Q = jnp.eye(self.state_dim) * 0
         else:
@@ -149,6 +206,7 @@ class DubinsDynamics:
     def __init__(self, Q=None):
         self.name = "Dubins Dynamics"
         self.state_dim = 4
+        self.name = "Dubins"
         """Initialize Dubins Car dynamics."""
         if Q is None:
             self.Q = jnp.eye(self.state_dim)*0 
@@ -197,6 +255,7 @@ class UnicyleDynamics:
     def __init__(self, Q=None):
         self.name = "Unicycle Dynamics"
         self.state_dim = 3
+        self.name = "Unicycle"
         if Q is None:
             self.Q = jnp.eye(self.state_dim)*0 
         else:
@@ -239,11 +298,12 @@ class UnicyleDynamics:
 
 
 class DubinsMultCtrlDynamics:
-    """2D Dubins Car Model with control over velocity and heading rate."""
+    """2D Dubins Car Model with constant velocity and control over heading rate."""
 
     def __init__(self, Q=None):
         self.name = "Dubins Dynamics"
         self.state_dim = 4
+        self.name = "Dubins Mult Ctrl"
         """Initialize Dubins Car dynamics."""
         if Q is None:
             self.Q = jnp.eye(self.state_dim)*0 
@@ -276,7 +336,7 @@ class DubinsMultCtrlDynamics:
             [0, 0],  # No control influence on x
             [0, 0],  # No control influence on y
             [1, 0],  # v_dot
-            [0, 2]   # theta_dot
+            [0, 1]   # theta_dot
         ])
 
     def x_dot(self, x, u):

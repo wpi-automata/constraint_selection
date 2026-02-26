@@ -47,7 +47,7 @@ def prox_func(x, Q, clf, f, g, grad_h):
 
     return D
 
-# @jit
+@jit
 def similarity_angle(a, b):
     dot = jnp.dot(a, b)
     norm_a = jnp.linalg.norm(a)
@@ -76,6 +76,26 @@ def signed_prox_func(x, clf, grad_h):
     D = similarity_angle(grad_V, grad_h)
 
     return D
+
+def signed_prox_func_grad_based(x, grad_V, grad_h):
+    """
+    Calculates collinearity between f, G∇V(x, Q) and G(x)∇h(x)
+
+    Args:
+        x (jnp.array): State vector
+        clf (functools.partial): clf function
+        f (jnp.array): drift vector
+        g (jnp.array): control matrix
+        grad_h (float): value of ∇h(x)
+
+    Returns:
+        float: value (>=0) measures collinearity. Closer to 0 -> more collinear
+    """
+
+    D = similarity_angle(grad_V, grad_h)
+
+    return D
+
 
 
 
