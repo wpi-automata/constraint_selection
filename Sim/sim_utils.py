@@ -1,8 +1,7 @@
-from deadlock_proximity import signed_prox_func_grad_based
-from jax.scipy.stats import norm
+from Sim.deadlock_proximity import signed_prox_func_grad_based
 import jax, jax.numpy as jnp
-from controls import vanilla_cbf_circle as cbf
-from Entities import Agent
+from Core.controls import vanilla_cbf_circle as cbf
+from Core.Entities import Agent
 import time
 
 def cbf_func(dynamics, pos, obstacle, safe_radius):

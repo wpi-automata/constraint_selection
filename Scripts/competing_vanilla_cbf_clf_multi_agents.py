@@ -1,26 +1,22 @@
 import os
+import time
+import gc
 
 import numpy as np
 from tqdm import tqdm
 from functools import partial
-
-import jax.numpy as jnp
-from jax import jit
-from jaxopt import BoxOSQP as OSQP
-
-from sim_setup import *
-
-from plot_utils import generate_multi_agent_plots, animate_multi_agents, sim_info, animate
-from controls import vanilla_clf as clf
-
-from sim_utils import *
-
-from Entities import Agent
-
 import matplotlib
 
-import time
-import gc
+from jax import jit, numpy as jnp
+from jaxopt import BoxOSQP as OSQP
+
+from Core.controls import vanilla_clf as clf
+from Core.Entities import Agent
+
+from Sim.sim_setup import *
+from Sim.sim_utils import *
+
+from Plotting.plot_utils import generate_multi_agent_plots, animate_multi_agents, sim_info, animate
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 
@@ -278,7 +274,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     return agent_list, sim_data, goals, logs, anim
 
 def batch(indices, case="cos_sim", no_cbf = False):
-    base_dir = os.path.join(os.getcwd(), "Test_Merge_Results/cos_sim_best")
+    base_dir = os.path.join(os.getcwd(), "Results")
     os.makedirs(base_dir, exist_ok=True)
 
     save = True
@@ -316,11 +312,11 @@ def main(case, save=False, no_cbf = False, time_delay=False):
 if __name__ == "__main__":
     RUN_BATCH = True  # set False to run single experiment
 
-    case_list = ["cos_sim_best"] # ["cos_sim_mean", "no_switch", "cos_sim_best"]
+    case_list = ["no_switch"] # ["cos_sim_mean", "no_switch", "cos_sim_best"]
     no_cbf = False
 
-    # indices = range(0, 500)
-    indices = [0, 1] #[281, 282, 284, 286, 287, 289, 293, 294, 295, 299, 300, 302, 304, 305, 322, 324, 325, 328, 332, 334, 337, 338, 339, 341, 343, 346, 352, 359, 361, 362, 365, 366, 370, 371, 372, 375, 376, 378, 388, 389, 390, 391, 393, 396, 397, 399, 403, 404, 405, 408, 409, 411, 413, 416, 418, 419, 423, 424, 425, 428, 429, 432, 435, 439, 443, 447, 450, 452, 453, 454, 455, 457, 458, 464, 465, 469, 474, 479, 482, 483, 490, 492, 493]
+    indices = range(0, 500)
+    # indices = [281, 282, 284, 286, 287, 289, 293, 294, 295, 299, 300, 302, 304, 305, 322, 324, 325, 328, 332, 334, 337, 338, 339, 341, 343, 346, 352, 359, 361, 362, 365, 366, 370, 371, 372, 375, 376, 378, 388, 389, 390, 391, 393, 396, 397, 399, 403, 404, 405, 408, 409, 411, 413, 416, 418, 419, 423, 424, 425, 428, 429, 432, 435, 439, 443, 447, 450, 452, 453, 454, 455, 457, 458, 464, 465, 469, 474, 479, 482, 483, 490, 492, 493]
     
     if RUN_BATCH:
         for case in case_list:

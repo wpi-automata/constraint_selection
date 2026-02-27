@@ -7,13 +7,12 @@ import jax.numpy as jnp
 from jax import jit, grad
 from jaxopt import BoxOSQP as OSQP
 
-from sim_setup import *
-from deadlock_proximity import prox_func, signed_prox_func
+from Core.controls import vanilla_cbf_circle_higher_order as cbf, dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
 
-from plot_utils import ExperimentData, generate_plots, sim_info
+from Sim.sim_setup import *
+from Sim.deadlock_proximity import signed_prox_func
 
-from controls import vanilla_cbf_circle_higher_order as cbf
-from controls import dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
+from Plotting.plot_utils import ExperimentData, generate_plots, sim_info
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 

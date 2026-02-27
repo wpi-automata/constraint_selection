@@ -1,10 +1,9 @@
 import cvxpy as cp
 import matplotlib.pyplot as plt
 import numpy as np
-from controls import vanilla_cbf_circle as cbf
-from controls import vanilla_clf as clf
-from dynamics import SimpleDynamics
-from sensor import ubiased_noisy_sensor as sensor
+from Core.controls import vanilla_cbf_circle as cbf, vanilla_clf as clf
+from Core.Dynamics import SimpleDynamics
+from Core.sensor import ubiased_noisy_sensor as sensor
 from tqdm import tqdm
 
 # Define simulation parameters

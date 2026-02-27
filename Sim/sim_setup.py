@@ -1,5 +1,5 @@
 
-from Dynamics import SimpleDynamics, DubinsDynamics
+from Core.Dynamics import SimpleDynamics, DubinsDynamics
 import numpy as np
 import random
 import jax.numpy as jnp
@@ -179,7 +179,7 @@ def randomized_multi_agent_sim_params(seed=None):
 
     # --- Simulation parameters ---
     dt = 0.1
-    N = 1000
+    N = 2000
     clf_slack_penalty = 1.0
     safe_radius = 0.1
     clf_gain = 10.0
@@ -198,8 +198,8 @@ def randomized_multi_agent_sim_params(seed=None):
     u_opt = np.zeros(2)
     time_delay = 0 # number of iterations
 
-    num_agents = 15
-    num_goals = 10
+    num_agents = 6
+    num_goals = 3
 
     pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-2.0, high=2.0,
                                                num_agents = num_agents, num_goals = num_goals) # This function will automatically use the seed defined above

@@ -2,20 +2,18 @@ import numpy as np
 from tqdm import tqdm
 from functools import partial
 
-import jax.numpy as jnp
+from jax import jit, grad;
 from jax.scipy.stats import norm
-from jax import jit, grad
 from jaxopt import BoxOSQP as OSQP
 
-from sim_setup import *
-from deadlock_proximity import signed_prox_func
+from Core.controls import vanilla_cbf_circle as cbf
+from Core.controls import vanilla_clf as clf
+from Core.sensor import ubiased_noisy_sensor as sensor
 
-from plot_utils import ExperimentData, generate_plots, animate_competing_agents, sim_info, animate
-import matplotlib.pyplot as plt
+from Sim.sim_setup import *
+from Sim.deadlock_proximity import signed_prox_func
 
-from controls import vanilla_cbf_circle as cbf
-from controls import vanilla_clf as clf
-from sensor import ubiased_noisy_sensor as sensor
+from Plotting.plot_utils import ExperimentData, generate_plots, animate_competing_agents, sim_info, animate
 
 np.set_printoptions(precision=3, suppress=True) # for printing np arrays with precision 3
 

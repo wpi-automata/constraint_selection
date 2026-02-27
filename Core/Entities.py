@@ -1,6 +1,6 @@
 
 import jax.numpy as jnp
-from Dynamics import *
+from Core.Dynamics import *
 import functools
 
 def _eval_func(dynamics, pos, func):
