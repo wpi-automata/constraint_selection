@@ -3,21 +3,24 @@ import jax.numpy as jnp
 from Core.Dynamics import *
 import functools
 
-def _eval_func(dynamics, pos, func):
+def _eval_clf(dynamics, pos, func, clf_gain):
     x = pos
 
-    val = func(x)
+    V = func(x)
     grad = jax.grad(func)(x)
 
-    L_f = jnp.dot(grad, dynamics.f(x))
-    L_g = jnp.dot(grad, dynamics.g(x))
+    L_f_V = jnp.dot(grad, dynamics.f(x))
+    L_g_V = jnp.dot(grad, dynamics.g(x))
 
-    return val, grad, L_f, L_g
+    u_coeff_V = L_g_V
+    rhs_V = -L_f_V - clf_gain * V
 
-_eval_func_cpu = jax.jit(
-    _eval_func,
+    return V, grad, u_coeff_V, rhs_V
+
+_eval_clf_cpu = jax.jit(
+    _eval_clf,
     backend="cpu",
-    static_argnums=(0, 2),  # dynamics is static
+    static_argnums=(0, 2, 3),  # dynamics, clf_func and clf_gain are static
 )
 
 def _get_cbf_arrays(cbf_dict, dynamics):
@@ -25,25 +28,25 @@ def _get_cbf_arrays(cbf_dict, dynamics):
     n = len(cbf_dict)
 
     h_stack = None
-    L_f_h_stack = None
-    L_g_h_stack = None
+    rhs_h_stack = None
+    u_coeff_h_stack = None
     
     if n == 0:
-        return h_stack, L_f_h_stack, L_g_h_stack
+        return h_stack, rhs_h_stack, u_coeff_h_stack
     
     L_f_h_shape = ()
     L_g_h_shape = (dynamics.g_matrix.shape[1], )
 
     h_stack = jnp.empty((n,))
-    L_f_h_stack = jnp.empty((n,) + L_f_h_shape)
-    L_g_h_stack = jnp.empty((n,) + L_g_h_shape)
+    rhs_h_stack = jnp.empty((n,) + L_f_h_shape)
+    u_coeff_h_stack = jnp.empty((n,) + L_g_h_shape)
     
     for i, data in enumerate(cbf_dict.values()):
         h_stack = h_stack.at[i].set(data['h'])
-        L_f_h_stack = L_f_h_stack.at[i].set(data['L_f_h'])
-        L_g_h_stack = L_g_h_stack.at[i].set(data['L_g_h'])
+        rhs_h_stack = rhs_h_stack.at[i].set(data['rhs_h'])
+        u_coeff_h_stack = u_coeff_h_stack.at[i].set(data['u_coeff_h'])
     
-    return h_stack, L_f_h_stack, L_g_h_stack
+    return h_stack, rhs_h_stack, u_coeff_h_stack
 
 get_cbf_arrays_cpu = jax.jit(
     _get_cbf_arrays,
@@ -64,7 +67,7 @@ class Entity:
     def x_dot(self, u):
         return self.dynamics.x_dot(self.pos, u)
     
-    def eval_func(self, pos, func):
+    def eval_clf(self, pos, func, clf_gain):
         """
         Evaluate value, gradient and Lie derivatives for a given
         function (scalar) "func" with respect to the system dynamics.
@@ -77,7 +80,7 @@ class Entity:
             grad: Gradient of function wrt entity system dynamics
             L_f, L_g: Lie derivatives
         """
-        return _eval_func_cpu(self.dynamics, pos, func)
+        return _eval_clf_cpu(self.dynamics, pos, func, clf_gain)
 
 class Agent(Entity):
     id: int
@@ -85,8 +88,8 @@ class Agent(Entity):
     goal_completion_dict: dict[int, bool] # Flags to indicate whether CLF has been completed or not
     current_clf: int
     V: float
-    L_f_V: jnp.ndarray
-    L_g_V: jnp.ndarray
+    rhs_V: jnp.ndarray
+    u_coeff_V: jnp.ndarray
     cos_sim: float
     goal_switches: dict[int, int]
     cbf_dict: dict[int, dict]
@@ -104,8 +107,8 @@ class Agent(Entity):
 
         self.current_clf = None                                         # ID of current CLF (which goal it corresponds to)
         self.V = None                                                   
-        self.L_f_V = None
-        self.L_g_V = None   
+        self.rhs_V = None
+        self.u_coeff_V = None   
         self.grad_V = None                                              # current CLF grad Value
         self.cos_sim = None
 
@@ -118,16 +121,16 @@ class Agent(Entity):
                                                                         #   dict keys:
                                                                         #       id: int
                                                                         #       h: jnp.ndarray (scalar)
-                                                                        #       L_f_h: jnp.ndarray
-                                                                        #       L_g_h: jnp.ndarray
+                                                                        #       rhs_h: jnp.ndarray
+                                                                        #       u_coeff_h: jnp.ndarray
                                                                         #       grad_h: jnp.ndarray 
 
         self.clf_data_list = []                                         # dict[dict[str, jnp.ndarray | int]]
                                                                         #   dict keys:
                                                                         #       'id': int,
                                                                         #       'V': jnp.ndarray,        # scalar
-                                                                        #       'L_f_V': jnp.ndarray,    # scalar
-                                                                        #       'L_g_V': jnp.ndarray,    # vector
+                                                                        #       'rhs_V': jnp.ndarray,    # scalar
+                                                                        #       'u_coeff_V': jnp.ndarray,    # vector
                                                                         #       'grad_V': jnp.ndarray    # vector
         self.logs = []                                                  # list[str] of information about initialization, goal switching and goal completion
 
@@ -151,8 +154,8 @@ class Agent(Entity):
             f"Agent {self.id}",
             f"Current CLF: {self.current_clf}",
             f"V: {self.V}",
-            f"L_f_V: {self.L_f_V}",
-            f"L_g_V: {self.L_g_V}",
+            f"rhs_V: {self.rhs_V}",
+            f"u_coeff_V: {self.u_coeff_V}",
             f"cos_sim: {self.cos_sim}",
             f"goal_dict: {self.goal_dict}",
             f"goal_completion_dict: {self.goal_completion_dict}"
@@ -227,8 +230,8 @@ class Agent(Entity):
                 
                 self.goal_switches[k] = self.current_clf
                 self.V = candidate_CLFs_dict[best_clf_id]["V"]
-                self.L_f_V = candidate_CLFs_dict[best_clf_id]["L_f_V"]
-                self.L_g_V = candidate_CLFs_dict[best_clf_id]["L_g_V"]
+                self.rhs_V = candidate_CLFs_dict[best_clf_id]["rhs_V"]
+                self.u_coeff_V = candidate_CLFs_dict[best_clf_id]["u_coeff_V"]
                 self.grad_V = candidate_CLFs_dict[best_clf_id]["grad_V"]
                 self.cos_sim = min_cos
                 self.last_switch_time = k*self.dt
@@ -243,16 +246,16 @@ class Agent(Entity):
                     self.current_clf = best_clf_id
                     self.goal_switches[k] = self.current_clf
                     self.V = candidate_CLFs_dict[best_clf_id]["V"]
-                    self.L_f_V = candidate_CLFs_dict[best_clf_id]["L_f_V"]
-                    self.L_g_V = candidate_CLFs_dict[best_clf_id]["L_g_V"]
+                    self.rhs_V = candidate_CLFs_dict[best_clf_id]["rhs_V"]
+                    self.u_coeff_V = candidate_CLFs_dict[best_clf_id]["u_coeff_V"]
                     self.grad_V = candidate_CLFs_dict[best_clf_id]["grad_V"]
                     self.cos_sim = min_cos
                     self.last_switch_time = k*self.dt
 
         else: # Just update current clf data
             self.V = candidate_CLFs_dict[self.current_clf]["V"]
-            self.L_f_V = candidate_CLFs_dict[self.current_clf]["L_f_V"]
-            self.L_g_V = candidate_CLFs_dict[self.current_clf]["L_g_V"]
+            self.rhs_V = candidate_CLFs_dict[self.current_clf]["rhs_V"]
+            self.u_coeff_V = candidate_CLFs_dict[self.current_clf]["u_coeff_V"]
             self.grad_V = candidate_CLFs_dict[self.current_clf]["grad_V"] 
 
         if self.V < self.lowest_CLF_value:

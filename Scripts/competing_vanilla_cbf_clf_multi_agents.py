@@ -53,7 +53,10 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
         for goal_id in goal_assignments[i]:
             agent_goal_dict[goal_id+1] = partial(clf, goal=goals[goal_id])
 
-        agent_list.append(Agent(i, dt, init_pose, dynamics, U_MAX, agent_goal_dict, min_dwell_time_threshold, similarity_angle_threshold, goal_completion_threshold, cbf_threshold, case))
+        agent_list.append(Agent(i, dt, init_pose, dynamics, U_MAX,
+                                agent_goal_dict, min_dwell_time_threshold,
+                                similarity_angle_threshold,
+                                goal_completion_threshold, cbf_threshold, case))
 
     logs = []
     sim_data = {}
@@ -92,14 +95,48 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     # -------------------------------------------------- Initialize agents --------------------------------------------------
 
     for agent in agent_list:
-            conflict_dict, clf_dict, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor)
+            conflict_dict, clf_dict, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, clf_gain, cbf_gain)
             agent.cbf_dict = cbf_dict
             agent.clf_data_dict = clf_dict
             agent.update_current_clf(conflict_dict, 0)
 
     # -------------------------------------------------- QP Function -----------------------------------------------------------
 
-    def solve_qp(V, L_f_V, L_g_V, h_stack, L_f_h_stack, L_g_h_stack, u_max):
+    # def solve_qp(V, L_f_V, L_g_V, h_stack, L_f_h_stack, L_g_h_stack, u_max):
+    def solve_qp(rhs_V, u_coeff_V, rhs_h_stack, u_coeff_h_stack, u_max):
+        """
+        This term solves a CLF-nCBF QP (1 CLF constraint, n CBF constraints)
+
+        Note: This function is compatible with both 1st and 2nd order CBFs and
+        CLFs.
+
+        1st order CBF: -Lgh*u <= L_f_h + cbf_gain * h
+        2nd order CBF: -LgLfh*u <= -cbf_gain*[alpha1 alpha2].T @ [Lfh h] + Lf^2h
+
+        Both 1st and 2nd order CBF conditions can be represented as: 
+
+                              -u_coeff_h * u <= rhs_h
+
+        For multiple CBFs, this simply becomes:
+
+                        -u_coeff_h_stack * u <= rhs_h_stack
+
+        Similarly, the CLF QP can be represented as:
+
+                            u_coeff_V * u <= rhs_V
+
+        Args:
+            rhs_V (jnp.ndarray): Right-hand-side of CLF constraint.
+            u_coeff_V (jnp.ndarray): u coeff for CLF
+            u_coeff_h_stack (jnp.ndarray): Stacked u_coeff's for all CBFs
+            rhs_h_stack (jnp.ndarray): Stacked RHS values for CBF constraints. 
+            u_max (jnp.ndarray): Max control bounds.
+
+        Returns:
+            jnp.array: Returns the optimal control vector that respects all
+                       constraints, if feasible. It is gauranteed to be within
+                       +- u_max.
+        """
         # QP Matrices
         Q = jnp.eye(var_dim)
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
@@ -107,21 +144,24 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
         c = jnp.zeros(3)  # No linear cost term (nominal control is accounted for in CLFs)
 
         A = jnp.vstack([
-            jnp.concatenate((L_g_V, jnp.array([-1.0])))[None, :],
-            jnp.hstack([-L_g_h_stack, jnp.zeros(((L_g_h_stack.shape)[0], 1))]),
+            jnp.concatenate((u_coeff_V, jnp.array([-1.0])))[None, :],
+            jnp.hstack([-u_coeff_h_stack, jnp.zeros(((u_coeff_h_stack.shape)[0], 1))]),
             jnp.eye(var_dim)
         ])
+
+        # rhs_V = -L_f_V - clf_gain * V
+        # rhs_h = L_f_h_stack + cbf_gain * h_stack
     
         u = jnp.hstack([
-            (-L_f_V - clf_gain * V).squeeze(),
-            (L_f_h_stack + cbf_gain * h_stack).squeeze(), # CBF constraint
+            (rhs_V).squeeze(),
+            (rhs_h_stack).squeeze(), # CBF constraint
             u_max, 
             jnp.inf # no upper limit on slack
         ])
 
         l = jnp.hstack([
             -jnp.inf, # No lower limit on CLF condition
-            -jnp.inf*jnp.ones(h_stack.shape), # No lower limit on CBF condition
+            -jnp.inf*jnp.ones(rhs_h_stack.shape), # No lower limit on CBF condition
             -u_max,
             0.0 # slack can't be negative
         ])
@@ -165,7 +205,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
                 u_opt = jnp.zeros(agent.U_MAX.shape)
             else:
                 t0 = time.perf_counter()
-                conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, timing=timing)
+                conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, clf_gain, cbf_gain, timing=timing)
                 t_get_conflict += time.perf_counter() - t0
 
                 agent.cbf_dict = cbf_dict
@@ -177,15 +217,16 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
 
                 t0 = time.perf_counter()
                 if no_cbf:
-                    h_stack = jnp.zeros(len(agent_list)-1,)
-                    L_f_h_stack = jnp.zeros(len(agent_list)-1,)
-                    L_g_h_stack = jnp.zeros((len(agent_list)-1, agent_list[0].dynamics.g_matrix.shape[1]))
+                    rhs_h_stack = jnp.zeros(len(agent_list)-1,)
+                    u_coeff_h_stack = jnp.zeros((len(agent_list)-1, agent_list[0].dynamics.g_matrix.shape[1]))
                 else:
-                    h_stack, L_f_h_stack, L_g_h_stack = agent.get_cbf_arrays()
+                    _, rhs_h_stack, u_coeff_h_stack = agent.get_cbf_arrays()
                 t_cbf_arrays += time.perf_counter() - t0
 
                 t0 = time.perf_counter()
-                u_opt = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
+                # u_opt = solve_qp_cpu(agent.V, agent.L_f_V, agent.L_g_V, h_stack, L_f_h_stack, L_g_h_stack, agent.U_MAX)
+
+                u_opt = solve_qp_cpu(agent.rhs_V, agent.u_coeff_V, rhs_h_stack, u_coeff_h_stack, agent.U_MAX)
                 t_solve_qp += time.perf_counter() - t0
 
                 t0 = time.perf_counter()
@@ -274,7 +315,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     return agent_list, sim_data, goals, logs, anim
 
 def batch(indices, case="cos_sim", no_cbf = False):
-    base_dir = os.path.join(os.getcwd(), "Results")
+    base_dir = os.path.join(os.getcwd(), "Test_Multi_Results/15a_10g")
     os.makedirs(base_dir, exist_ok=True)
 
     save = True
@@ -312,10 +353,10 @@ def main(case, save=False, no_cbf = False, time_delay=False):
 if __name__ == "__main__":
     RUN_BATCH = True  # set False to run single experiment
 
-    case_list = ["no_switch"] # ["cos_sim_mean", "no_switch", "cos_sim_best"]
+    case_list = ["cos_sim_best"] # ["cos_sim_mean", "no_switch", "cos_sim_best"]
     no_cbf = False
 
-    indices = range(0, 500)
+    indices = range(0, 2)
     # indices = [281, 282, 284, 286, 287, 289, 293, 294, 295, 299, 300, 302, 304, 305, 322, 324, 325, 328, 332, 334, 337, 338, 339, 341, 343, 346, 352, 359, 361, 362, 365, 366, 370, 371, 372, 375, 376, 378, 388, 389, 390, 391, 393, 396, 397, 399, 403, 404, 405, 408, 409, 411, 413, 416, 418, 419, 423, 424, 425, 428, 429, 432, 435, 439, 443, 447, 450, 452, 453, 454, 455, 457, 458, 464, 465, 469, 474, 479, 482, 483, 490, 492, 493]
     
     if RUN_BATCH:
