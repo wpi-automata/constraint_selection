@@ -7,7 +7,9 @@ import jax.numpy as jnp
 from jax import jit, grad
 from jaxopt import BoxOSQP as OSQP
 
-from Core.controls import vanilla_cbf_circle_higher_order as cbf, dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
+# from Core.controls import vanilla_cbf_circle_higher_order as cbf, dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
+
+from Core.controls import vanilla_cbf_circle_higher_order as cbf, vanilla_clf_second_order as second_order_clf, vanilla_clf_dubins as clf
 
 from Sim.sim_setup import *
 from Sim.deadlock_proximity import signed_prox_func
