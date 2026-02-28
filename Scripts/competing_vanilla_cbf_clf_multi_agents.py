@@ -24,7 +24,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
 
     (
         dt, N, clf_slack_penalty, safe_radius,
-        clf_gain, cbf_gain, U_MAX, var_dim,
+        clf_gain, cbf_gain, eval_clf_func, U_MAX, var_dim,
         dynamics,
         min_dwell_time_threshold,
         cbf_threshold, goal_completion_threshold,
@@ -35,6 +35,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
         sim_params["dt"], sim_params["N"],
         sim_params["clf_slack_penalty"], sim_params["safe_radius"],
         sim_params["clf_gain"], sim_params["cbf_gain"],
+        sim_params["eval_clf_func"],
         sim_params["U_MAX"], sim_params["var_dim"],
         sim_params["dynamics"],
         sim_params["min_dwell_time_threshold"],
@@ -57,7 +58,6 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
                                 agent_goal_dict, min_dwell_time_threshold,
                                 similarity_angle_threshold,
                                 goal_completion_threshold, cbf_threshold, case))
-
     logs = []
     sim_data = {}
 
@@ -95,7 +95,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     # -------------------------------------------------- Initialize agents --------------------------------------------------
 
     for agent in agent_list:
-            conflict_dict, clf_dict, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, clf_gain, cbf_gain)
+            conflict_dict, clf_dict, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, clf_gain, cbf_gain, eval_clf_func)
             agent.cbf_dict = cbf_dict
             agent.clf_data_dict = clf_dict
             agent.update_current_clf(conflict_dict, 0)
@@ -205,7 +205,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
                 u_opt = jnp.zeros(agent.U_MAX.shape)
             else:
                 t0 = time.perf_counter()
-                conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, clf_gain, cbf_gain, timing=timing)
+                conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, clf_gain, cbf_gain, eval_clf_func, timing=timing)
                 t_get_conflict += time.perf_counter() - t0
 
                 agent.cbf_dict = cbf_dict
@@ -315,7 +315,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     return agent_list, sim_data, goals, logs, anim
 
 def batch(indices, case="cos_sim", no_cbf = False):
-    base_dir = os.path.join(os.getcwd(), "Test_Multi_Results/15a_10g")
+    base_dir = os.path.join(os.getcwd(), "Test_Mixed_Multi_Simple_Results/6a_3g")
     os.makedirs(base_dir, exist_ok=True)
 
     save = True
@@ -353,10 +353,10 @@ def main(case, save=False, no_cbf = False, time_delay=False):
 if __name__ == "__main__":
     RUN_BATCH = True  # set False to run single experiment
 
-    case_list = ["cos_sim_best"] # ["cos_sim_mean", "no_switch", "cos_sim_best"]
+    case_list = ["no_switch"] # ["cos_sim_mean", "no_switch", "cos_sim_best"]
     no_cbf = False
 
-    indices = range(0, 2)
+    indices = range(0, 8)
     # indices = [281, 282, 284, 286, 287, 289, 293, 294, 295, 299, 300, 302, 304, 305, 322, 324, 325, 328, 332, 334, 337, 338, 339, 341, 343, 346, 352, 359, 361, 362, 365, 366, 370, 371, 372, 375, 376, 378, 388, 389, 390, 391, 393, 396, 397, 399, 403, 404, 405, 408, 409, 411, 413, 416, 418, 419, 423, 424, 425, 428, 429, 432, 435, 439, 443, 447, 450, 452, 453, 454, 455, 457, 458, 464, 465, 469, 474, 479, 482, 483, 490, 492, 493]
     
     if RUN_BATCH:

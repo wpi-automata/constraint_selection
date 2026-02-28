@@ -1,8 +1,10 @@
 
 from Core.Dynamics import SimpleDynamics, DubinsDynamics
+from Core.controls import *
 import numpy as np
 import random
 import jax.numpy as jnp
+from functools import partial
 
 def point_to_line_dist(P, A, B):
     # A, B, P are (2,)
@@ -171,6 +173,23 @@ def random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent=4):
         for _ in range(num_agents)
     ]
 
+def eval_clf(state, clf_func, dynamics, clf_gain, order=1, second_order_fun = None):
+    if order == 1:
+        V = clf_func(state)
+        grad_V = jax.grad(clf_func)(state)
+
+        L_f_V = jnp.dot(grad_V, dynamics.f(state))
+        L_g_V = jnp.dot(grad_V, dynamics.g(state))
+
+        u_coeff_V = L_g_V
+        rhs_V = -L_f_V - clf_gain * V
+
+    elif order == 2:
+        V, Lg_Lf_V, rhs_V, grad_V = second_order_fun(state, clf_func, dynamics, clf_gain)
+        u_coeff_V = Lg_Lf_V
+
+    return V, grad_V, u_coeff_V, rhs_V
+
 def randomized_multi_agent_sim_params(seed=None):
 
     if seed is not None:
@@ -195,7 +214,7 @@ def randomized_multi_agent_sim_params(seed=None):
     cbf_threshold = 0.00025
     goal_completion_threshold = 0.25 # When using euclidean-based goal completion
     similarity_angle_threshold = 0.1
-    u_opt = np.zeros(2)
+    u_opt = np.zeros(dynamics.g(np.zeros(dynamics.state_dim)).shape[1])
     time_delay = 0 # number of iterations
 
     num_agents = 6
@@ -210,8 +229,25 @@ def randomized_multi_agent_sim_params(seed=None):
     goal_assignments = random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent = num_goals)
 
     # construct automatically
-    init_poses = [agent_pts[i] for i in range(len(agent_pts))]
+    if isinstance(dynamics, DubinsDynamics):
+        v0 = 0.25  # constant velocity
+
+        init_poses = [
+            np.array([pt[0], pt[1], v0, np.random.uniform(0, 2*np.pi)])
+            for pt in agent_pts
+        ]
+
+        clf_func = vanilla_clf_dubins
+        eval_clf_func = partial(eval_clf, dynamics = dynamics, clf_gain = clf_gain, order = 2, second_order_fun = vanilla_clf_second_order)
+
+    else:
+        init_poses = [agent_pts[i] for i in range(len(agent_pts))]
+        clf_func = vanilla_clf
+        eval_clf_func = partial(eval_clf, dynamics = dynamics, clf_gain = clf_gain, order = 1)
+        
     goals = [goal_pts[i] for i in range(len(goal_pts))]
+
+    eval_clf_cpu = jax.jit(eval_clf_func, backend="cpu", static_argnums=(1))  # dynamics and clf_gain are static)
 
     # --- Pack everything ---
     randomized_params = {
@@ -221,6 +257,8 @@ def randomized_multi_agent_sim_params(seed=None):
         "safe_radius": safe_radius,
         "clf_gain": clf_gain,
         "cbf_gain": cbf_gain,
+        "clf_func": clf_func,
+        "eval_clf_func": eval_clf_cpu,
         "U_MAX": U_MAX,
         "var_dim": var_dim,
         "dynamics": dynamics,

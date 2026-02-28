@@ -3,26 +3,6 @@ import jax.numpy as jnp
 from Core.Dynamics import *
 import functools
 
-def _eval_clf(dynamics, pos, func, clf_gain):
-    x = pos
-
-    V = func(x)
-    grad = jax.grad(func)(x)
-
-    L_f_V = jnp.dot(grad, dynamics.f(x))
-    L_g_V = jnp.dot(grad, dynamics.g(x))
-
-    u_coeff_V = L_g_V
-    rhs_V = -L_f_V - clf_gain * V
-
-    return V, grad, u_coeff_V, rhs_V
-
-_eval_clf_cpu = jax.jit(
-    _eval_clf,
-    backend="cpu",
-    static_argnums=(0, 2, 3),  # dynamics, clf_func and clf_gain are static
-)
-
 def _get_cbf_arrays(cbf_dict, dynamics):
     
     n = len(cbf_dict)
@@ -59,28 +39,13 @@ class Entity:
     dynamics: ControlAffineDynamics
     U_MAX: jnp.ndarray
 
-    def __init__(self, init_pos, dynamics, U_MAX):
+    def __init__(self, init_pos, dynamics, U_MAX, eval_clf_fun=None):
         self.dynamics = dynamics
         self.pos = init_pos
-        self.U_MAX = U_MAX
+        self.U_MAX = U_MAX 
 
     def x_dot(self, u):
         return self.dynamics.x_dot(self.pos, u)
-    
-    def eval_clf(self, pos, func, clf_gain):
-        """
-        Evaluate value, gradient and Lie derivatives for a given
-        function (scalar) "func" with respect to the system dynamics.
-
-        Args:
-            func (_type_): _description_
-
-        Returns:
-            val: Value of the function
-            grad: Gradient of function wrt entity system dynamics
-            L_f, L_g: Lie derivatives
-        """
-        return _eval_clf_cpu(self.dynamics, pos, func, clf_gain)
 
 class Agent(Entity):
     id: int

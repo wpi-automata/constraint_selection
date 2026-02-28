@@ -81,7 +81,8 @@ def combine_conflict_data(agent: Agent, agent_list, clf_dict, cbf_data_dict, gau
 
 def get_conflict_dict(agent: Agent, agent_list: list[Agent],
                       safe_radius: float, gauss_scale_factor: float,
-                      clf_gain: float, cbf_gain: float, timing=None):
+                      clf_gain: float, cbf_gain: float, eval_clf_func, 
+                      timing=None):
     
     # Get CLF value and grad for each goal
     clf_dict = {} # V, its grads and its lie derivatives for clfs corresponding to all goals
@@ -89,7 +90,7 @@ def get_conflict_dict(agent: Agent, agent_list: list[Agent],
     
     t0 = time.perf_counter()
     for goal_id, clf_func in agent.goal_dict.items():
-        V, grad_V, u_coeff_V, rhs_V = agent.eval_clf(agent.pos, clf_func, clf_gain)
+        V, grad_V, u_coeff_V, rhs_V = eval_clf_func(agent.pos, clf_func)
         clf_dict[goal_id] = {"V": V, "grad_V": grad_V, "u_coeff_V": u_coeff_V, "rhs_V": rhs_V}
     if timing is not None:
         timing["eval_clf_funcs"] = timing.get("eval_clf_funcs", 0.0) + (time.perf_counter() - t0)

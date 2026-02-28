@@ -2,11 +2,9 @@ import jax
 import jax.numpy as jnp
 from jax import grad
 
+### CLFs ###
 def vanilla_clf(state, goal):
     return jnp.linalg.norm(state - goal) ** 2
-
-def vanilla_clf_x(state, goal):
-    return ((state[0] - goal[0])**2).squeeze()
 
 @jax.jit
 def vanilla_clf_dubins(state, goal):
@@ -20,12 +18,12 @@ def vanilla_clf_dubins(state, goal):
 
     return V
 
-def vanilla_clf_second_order(x, clf_func, goal, dynamics, clf_gain):
-    V = clf_func(x, goal)
+def vanilla_clf_second_order(x, clf_func, dynamics, clf_gain):
+    V = clf_func(x)
     grad_V = grad(clf_func, argnums=0)
-    grad_V_x = grad_V(x, goal)
+    grad_V_x = grad_V(x)
 
-    L_f_V = lambda x: jnp.reshape(grad_V(x, goal) @ dynamics.f(x), ())
+    L_f_V = lambda x: jnp.reshape(grad_V(x) @ dynamics.f(x), ())
     Lf_2_V = grad(L_f_V)(x) @ dynamics.f(x)
     Lg_Lf_V = grad(L_f_V)(x) @ dynamics.g(x)
 
@@ -37,10 +35,11 @@ def vanilla_clf_second_order(x, clf_func, goal, dynamics, clf_gain):
 
     return V, Lg_Lf_V, rhs_V, grad_V_x
 
+### CBFs ###
 def vanilla_cbf_circle(x, obstacle, safe_radius):
     return jnp.linalg.norm(x[:2] - obstacle) ** 2 - safe_radius ** 2
 
-def vanilla_cbf_circle_higher_order(x, obstacle, safe_radius, cbf_gain, dynamics):
+def vanilla_cbf_circle_second_order(x, obstacle, safe_radius, cbf_gain, dynamics):
     """
     Given a High-Order BCBF linear inequality constraint of relative
     degree 2: 
