@@ -190,6 +190,24 @@ def eval_clf(state, clf_func, dynamics, clf_gain, order=1, second_order_fun = No
 
     return V, grad_V, u_coeff_V, rhs_V
 
+def eval_cbf(state, obstacle, cbf_func, dynamics, cbf_gain, safe_radius, order=1, second_order_fun = None):
+    
+    if order == 1:
+        h = cbf_func(state, obstacle)
+        grad_h = jax.grad(cbf_func, argnums=0)(state, obstacle)
+
+        L_f_h = jnp.dot(grad_h, dynamics.f(state))
+        L_g_h = jnp.dot(grad_h, dynamics.g(state))
+
+        u_coeff_h = L_g_h
+        rhs_h = L_f_h + cbf_gain * h
+
+    elif order == 2:
+        h, Lg_Lf_h, rhs_h, grad_h = second_order_fun(state, obstacle, cbf_gain, safe_radius, dynamics)
+        u_coeff_h = Lg_Lf_h
+
+    return h, grad_h, u_coeff_h, rhs_h
+
 def randomized_multi_agent_sim_params(seed=None):
 
     if seed is not None:
@@ -238,16 +256,28 @@ def randomized_multi_agent_sim_params(seed=None):
         ]
 
         clf_func = vanilla_clf_dubins
-        eval_clf_func = partial(eval_clf, dynamics = dynamics, clf_gain = clf_gain, order = 2, second_order_fun = vanilla_clf_second_order)
+        cbf_func = partial(vanilla_cbf_circle, safe_radius = safe_radius)
+        eval_clf_func = partial(eval_clf, dynamics = dynamics,
+                                clf_gain = clf_gain, order = 2,
+                                second_order_fun = vanilla_clf_second_order)
+
+        eval_cbf_func = partial(eval_cbf, dynamics = dynamics, 
+                                cbf_gain = cbf_gain, safe_radius = safe_radius, order = 2,
+                                second_order_cbf = vanilla_cbf_second_order)
 
     else:
         init_poses = [agent_pts[i] for i in range(len(agent_pts))]
         clf_func = vanilla_clf
-        eval_clf_func = partial(eval_clf, dynamics = dynamics, clf_gain = clf_gain, order = 1)
+        cbf_func = partial(vanilla_cbf_circle, safe_radius = safe_radius)
+        eval_clf_func = partial(eval_clf, dynamics = dynamics,
+                                clf_gain = clf_gain, order = 1)
+        eval_cbf_func = partial(eval_cbf, dynamics = dynamics,
+                                cbf_gain = cbf_gain, safe_radius = safe_radius, order = 1)
         
     goals = [goal_pts[i] for i in range(len(goal_pts))]
 
-    eval_clf_cpu = jax.jit(eval_clf_func, backend="cpu", static_argnums=(1))  # dynamics and clf_gain are static)
+    eval_clf_cpu = jax.jit(eval_clf_func, backend="cpu", static_argnums=(1))  # clf_gain is static
+    eval_cbf_cpu = jax.jit(eval_cbf_func, backend="cpu", static_argnums=(2)) # cbf_gain is static
 
     # --- Pack everything ---
     randomized_params = {
@@ -258,6 +288,8 @@ def randomized_multi_agent_sim_params(seed=None):
         "clf_gain": clf_gain,
         "cbf_gain": cbf_gain,
         "clf_func": clf_func,
+        "cbf_func": cbf_func,
+        "eval_cbf_func": eval_cbf_cpu, 
         "eval_clf_func": eval_clf_cpu,
         "U_MAX": U_MAX,
         "var_dim": var_dim,

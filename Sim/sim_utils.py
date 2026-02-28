@@ -2,34 +2,8 @@ from Sim.deadlock_proximity import signed_prox_func_grad_based
 import jax, jax.numpy as jnp
 from Core.controls import vanilla_cbf_circle as cbf
 from Core.Entities import Agent
+from functools import partial
 import time
-
-def cbf_func(dynamics, pos, obstacle, safe_radius, cbf_gain):
-    """
-    This function wraps around a cbf function
-    to be jitted for faster compilation.
-
-    Args:
-        dynamics (_type_): _description_
-        pos (_type_): _description_
-        obstacle (_type_): _description_
-        safe_radius (_type_): _description_
-    """
-    def cbf_wrapped(x):
-        return cbf(x, obstacle=obstacle, safe_radius=safe_radius)
-    
-    h = cbf_wrapped(pos)
-    grad = jax.grad(cbf_wrapped)(pos)
-
-    L_f_h = jnp.dot(grad, dynamics.f(pos))
-    L_g_h = jnp.dot(grad, dynamics.g(pos))
-
-    u_coeff_h = L_g_h
-    rhs_h = L_f_h + cbf_gain * h
-
-    return h, grad, u_coeff_h, rhs_h
-
-cbf_func_jit = jax.jit(cbf_func, static_argnums=(0, 3), backend="cpu")
 
 def _get_pdf_val(gauss_scale_factor, h):
 
@@ -80,8 +54,8 @@ def combine_conflict_data(agent: Agent, agent_list, clf_dict, cbf_data_dict, gau
     return conflict_dict
 
 def get_conflict_dict(agent: Agent, agent_list: list[Agent],
-                      safe_radius: float, gauss_scale_factor: float,
-                      clf_gain: float, cbf_gain: float, eval_clf_func, 
+                      gauss_scale_factor: float, 
+                      eval_clf_func, cbf_func, eval_cbf_func,
                       timing=None):
     
     # Get CLF value and grad for each goal
@@ -98,7 +72,7 @@ def get_conflict_dict(agent: Agent, agent_list: list[Agent],
     t0 = time.perf_counter()
     for other_agent in agent_list:
         if agent is not other_agent:
-            h, grad_h, u_coeff_h, rhs_h = cbf_func_jit(agent.dynamics, agent.pos, other_agent.pos, safe_radius, cbf_gain)
+            h, grad_h, u_coeff_h, rhs_h = eval_cbf_func(agent.pos, other_agent.pos, cbf_func)
             cbf_dict[other_agent.id] = {"h": h, "grad_h": grad_h, "u_coeff_h": u_coeff_h, "rhs_h": rhs_h}
     if timing is not None:
         timing["eval_cbf_funcs"] = timing.get("eval_cbf_funcs", 0.0) + (time.perf_counter() - t0)

@@ -9,7 +9,7 @@ from jaxopt import BoxOSQP as OSQP
 
 # from Core.controls import vanilla_cbf_circle_higher_order as cbf, dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
 
-from Core.controls import vanilla_cbf_circle_second_order as cbf, vanilla_clf_second_order as second_order_clf, vanilla_clf_dubins as clf
+from Core.controls import vanilla_cbf_circle as cbf, vanilla_cbf_second_order as second_order_cbf, vanilla_clf_second_order as second_order_clf, vanilla_clf_dubins as clf_func
 
 from Sim.sim_setup import *
 from Sim.deadlock_proximity import signed_prox_func
@@ -67,27 +67,21 @@ def sim(sim_params, case):
 
     x_traj.append(x_true[:2])
 
-    grad_V = grad(clf, argnums=0) # ∇V(x)
-    grad_h = grad(cbf, argnums=0) # ∇h(x) 
+    fixed_goal_clf1 = partial(clf_func, goal=goal1)
+    fixed_goal_clf2 = partial(clf_func, goal=goal2)
 
-    fixed_goal_clf1 = partial(clf, goal=goal1)
-    fixed_goal_clf2 = partial(clf, goal=goal2)
-
-    def get_function_values(x, u_opt):
-        # global goal1, goal2, obstacle, safe_radius
+    def get_function_values(x, u_opt, clf_1, clf_2):
 
         # Record speed
         x_dot = (dynamics.f(x) + dynamics.g(x) @ u_opt)
         v_x = x_dot[0]
         v_y = x_dot[1]
 
-        # Compute CLF components based on belief (x)
-        V1, Lg_Lf_V1, rhs_V1, grad_V1_x = second_order_clf(x, clf, goal1, dynamics, clf_gain)
+        V1, Lg_Lf_V1, rhs_V1, grad_V1_x = second_order_clf(x, clf_1, dynamics, clf_gain)
 
-        V2, Lg_Lf_V2, rhs_V2, grad_V2_x = second_order_clf(x, clf, goal2, dynamics, clf_gain)
+        V2, Lg_Lf_V2, rhs_V2, grad_V2_x = second_order_clf(x, clf_2, dynamics, clf_gain)
 
-        # Compute CBF components based on belief (x)
-        h, Lg_Lf_h, rhs, grad_h_x = cbf(x, obstacle, safe_radius, cbf_gain, dynamics)
+        h, Lg_Lf_h, rhs, grad_h_x = second_order_cbf(x, cbf, obstacle, safe_radius, cbf_gain, dynamics)
 
         return v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs
 
@@ -99,7 +93,7 @@ def sim(sim_params, case):
     similarity_angle = None
 
     CLFs = [1, 2]
-    v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs = get_function_values(x_true, u_opt)
+    v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs = get_function_values(x_true, u_opt, fixed_goal_clf1, fixed_goal_clf2)
 
     clf_values = np.array([V1, V2])
     reached_goal = [False, False]
@@ -180,7 +174,7 @@ def sim(sim_params, case):
         return sol
 
 
-    get_function_values_cpu = jit(get_function_values, backend='cpu')
+    get_function_values_cpu = jit(get_function_values, backend='cpu', static_argnums=(2, 3))
     solve_qp_cpu = jit(solve_qp, backend='cpu')
 
     end_iter = N - 1 # In case the simulation DOESN'T exit early, end_iter will just fall back on the default value: the max number of iterations.
@@ -192,7 +186,7 @@ def sim(sim_params, case):
         # Get reading from sensor
         x_measured = x_true # sensor(x_true, t, std=0.001)
 
-        v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs = get_function_values_cpu(x_measured, u_opt)
+        v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs = get_function_values_cpu(x_measured, u_opt, fixed_goal_clf1, fixed_goal_clf2)
 
         clf_values[0] = V1
         clf_values[1] = V2

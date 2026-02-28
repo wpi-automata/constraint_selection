@@ -39,7 +39,7 @@ def vanilla_clf_second_order(x, clf_func, dynamics, clf_gain):
 def vanilla_cbf_circle(x, obstacle, safe_radius):
     return jnp.linalg.norm(x[:2] - obstacle) ** 2 - safe_radius ** 2
 
-def vanilla_cbf_circle_second_order(x, obstacle, safe_radius, cbf_gain, dynamics):
+def vanilla_cbf_second_order(x, cbf_func, obstacle, safe_radius, cbf_gain, dynamics):
     """
     Given a High-Order BCBF linear inequality constraint of relative
     degree 2: 
@@ -54,8 +54,8 @@ def vanilla_cbf_circle_second_order(x, obstacle, safe_radius, cbf_gain, dynamics
 
         -LgLfh * u <= -[alpha1 alpha2].T [Lfh h] + Lf^2h
     """    
-    h = vanilla_cbf_circle(x, obstacle, safe_radius)
-    grad_h = grad(vanilla_cbf_circle, argnums=0) # ∇h(x)
+    h = cbf_func(x, obstacle, safe_radius)
+    grad_h = grad(cbf_func, argnums=0) # ∇h(x)
 
     L_f_h = lambda x: jnp.reshape(grad_h(x, obstacle, safe_radius) @ dynamics.f(x), ())
 

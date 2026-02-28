@@ -10,7 +10,6 @@ import matplotlib
 from jax import jit, numpy as jnp
 from jaxopt import BoxOSQP as OSQP
 
-from Core.controls import vanilla_clf as clf
 from Core.Entities import Agent
 
 from Sim.sim_setup import *
@@ -23,8 +22,11 @@ np.set_printoptions(precision=3, suppress=True) # for printing np arrays with pr
 def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = False):
 
     (
-        dt, N, clf_slack_penalty, safe_radius,
-        clf_gain, cbf_gain, eval_clf_func, U_MAX, var_dim,
+        dt, N,
+        clf_slack_penalty, safe_radius,
+        clf_func, cbf_func, 
+        eval_clf_func, eval_cbf_func,
+        U_MAX, var_dim,
         dynamics,
         min_dwell_time_threshold,
         cbf_threshold, goal_completion_threshold,
@@ -34,8 +36,8 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     ) = (
         sim_params["dt"], sim_params["N"],
         sim_params["clf_slack_penalty"], sim_params["safe_radius"],
-        sim_params["clf_gain"], sim_params["cbf_gain"],
-        sim_params["eval_clf_func"],
+        sim_params["clf_func"], sim_params["cbf_func"],
+        sim_params["eval_clf_func"], sim_params["eval_cbf_func"],
         sim_params["U_MAX"], sim_params["var_dim"],
         sim_params["dynamics"],
         sim_params["min_dwell_time_threshold"],
@@ -52,7 +54,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
         agent_goal_dict = {}
 
         for goal_id in goal_assignments[i]:
-            agent_goal_dict[goal_id+1] = partial(clf, goal=goals[goal_id])
+            agent_goal_dict[goal_id+1] = partial(clf_func, goal=goals[goal_id])
 
         agent_list.append(Agent(i, dt, init_pose, dynamics, U_MAX,
                                 agent_goal_dict, min_dwell_time_threshold,
@@ -95,7 +97,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     # -------------------------------------------------- Initialize agents --------------------------------------------------
 
     for agent in agent_list:
-            conflict_dict, clf_dict, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, clf_gain, cbf_gain, eval_clf_func)
+            conflict_dict, clf_dict, cbf_dict = get_conflict_dict(agent, agent_list, gauss_scale_factor, eval_clf_func, cbf_func, eval_cbf_func)
             agent.cbf_dict = cbf_dict
             agent.clf_data_dict = clf_dict
             agent.update_current_clf(conflict_dict, 0)
@@ -205,7 +207,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
                 u_opt = jnp.zeros(agent.U_MAX.shape)
             else:
                 t0 = time.perf_counter()
-                conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, safe_radius, gauss_scale_factor, clf_gain, cbf_gain, eval_clf_func, timing=timing)
+                conflict_dict, clf_data_list, cbf_dict = get_conflict_dict(agent, agent_list, gauss_scale_factor, eval_clf_func, cbf_func, eval_cbf_func, timing=timing)
                 t_get_conflict += time.perf_counter() - t0
 
                 agent.cbf_dict = cbf_dict
