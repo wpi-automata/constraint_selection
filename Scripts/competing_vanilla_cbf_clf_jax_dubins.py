@@ -9,7 +9,7 @@ from jaxopt import BoxOSQP as OSQP
 
 # from Core.controls import vanilla_cbf_circle_higher_order as cbf, dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
 
-from Core.controls import vanilla_cbf_circle as cbf, vanilla_cbf_second_order as second_order_cbf, vanilla_clf_second_order as second_order_clf, vanilla_clf_dubins as clf_func
+from Core.controls import vanilla_cbf_circle, vanilla_cbf_second_order as second_order_cbf, vanilla_clf_second_order as second_order_clf, vanilla_clf_dubins as clf_func
 
 from Sim.sim_setup import *
 from Sim.deadlock_proximity import signed_prox_func
@@ -69,6 +69,7 @@ def sim(sim_params, case):
 
     fixed_goal_clf1 = partial(clf_func, goal=goal1)
     fixed_goal_clf2 = partial(clf_func, goal=goal2)
+    cbf = partial(vanilla_cbf_circle, safe_radius=safe_radius)
 
     def get_function_values(x, u_opt, clf_1, clf_2):
 
@@ -81,7 +82,7 @@ def sim(sim_params, case):
 
         V2, Lg_Lf_V2, rhs_V2, grad_V2_x = second_order_clf(x, clf_2, dynamics, clf_gain)
 
-        h, Lg_Lf_h, rhs, grad_h_x = second_order_cbf(x, cbf, obstacle, safe_radius, cbf_gain, dynamics)
+        h, Lg_Lf_h, rhs, grad_h_x = second_order_cbf(x, cbf, obstacle, cbf_gain, dynamics)
 
         return v_x, v_y, V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs
 
