@@ -15,7 +15,7 @@ def _get_cbf_arrays(cbf_dict, dynamics):
         return h_stack, rhs_h_stack, u_coeff_h_stack
     
     L_f_h_shape = ()
-    L_g_h_shape = (dynamics.g_matrix.shape[1], )
+    L_g_h_shape = (dynamics.g(jnp.zeros(dynamics.state_dim)).shape[1], )
 
     h_stack = jnp.empty((n,))
     rhs_h_stack = jnp.empty((n,) + L_f_h_shape)
@@ -229,7 +229,7 @@ class Agent(Entity):
             self.lowest_CLF_pos = self.pos
 
     def euclidean_distance(self, goal):
-        return jnp.linalg.norm(self.pos - goal)
+        return jnp.linalg.norm(self.pos[:2] - goal)
             
     def get_cbf_arrays(self):
 

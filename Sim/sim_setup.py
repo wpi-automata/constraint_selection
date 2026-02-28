@@ -190,7 +190,7 @@ def eval_clf(state, clf_func, dynamics, clf_gain, order=1, second_order_fun = No
 
     return V, grad_V, u_coeff_V, rhs_V
 
-def eval_cbf(state, obstacle, cbf_func, dynamics, cbf_gain, safe_radius, order=1, second_order_fun = None):
+def eval_cbf(state, obstacle, cbf_func, dynamics, cbf_gain, order=1, second_order_fun = None):
     
     if order == 1:
         h = cbf_func(state, obstacle)
@@ -203,10 +203,10 @@ def eval_cbf(state, obstacle, cbf_func, dynamics, cbf_gain, safe_radius, order=1
         rhs_h = L_f_h + cbf_gain * h
 
     elif order == 2:
-        h, Lg_Lf_h, rhs_h, grad_h = second_order_fun(state, obstacle, cbf_gain, safe_radius, dynamics)
+        h, Lg_Lf_h, rhs_h, grad_h = second_order_fun(state, cbf_func, obstacle, cbf_gain, dynamics)
         u_coeff_h = Lg_Lf_h
 
-    return h, grad_h, u_coeff_h, rhs_h
+    return h, grad_h, u_coeff_h, rhs_h.reshape(())
 
 def randomized_multi_agent_sim_params(seed=None):
 
@@ -221,11 +221,8 @@ def randomized_multi_agent_sim_params(seed=None):
     safe_radius = 0.1
     clf_gain = 10.0
     cbf_gain = 1.0
-    U_MAX = 0.25*jnp.array([1.0, 1.0])
-    m = len(U_MAX)
-    var_dim = m + 1
 
-    dynamics = SimpleDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
+    dynamics = DubinsDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
 
     # --- Thresholds ---
     min_dwell_time_threshold = 4.0
@@ -248,6 +245,9 @@ def randomized_multi_agent_sim_params(seed=None):
 
     # construct automatically
     if isinstance(dynamics, DubinsDynamics):
+        min_dwell_time_threshold = 0.8*dt
+        cbf_threshold = 0.5 # 0.00025
+
         v0 = 0.25  # constant velocity
 
         init_poses = [
@@ -262,8 +262,10 @@ def randomized_multi_agent_sim_params(seed=None):
                                 second_order_fun = vanilla_clf_second_order)
 
         eval_cbf_func = partial(eval_cbf, dynamics = dynamics, 
-                                cbf_gain = cbf_gain, safe_radius = safe_radius, order = 2,
-                                second_order_cbf = vanilla_cbf_second_order)
+                                cbf_gain = cbf_gain, order = 2,
+                                second_order_fun = vanilla_cbf_second_order)
+
+        U_MAX = 0.25*jnp.array([1.0])
 
     else:
         init_poses = [agent_pts[i] for i in range(len(agent_pts))]
@@ -272,7 +274,12 @@ def randomized_multi_agent_sim_params(seed=None):
         eval_clf_func = partial(eval_clf, dynamics = dynamics,
                                 clf_gain = clf_gain, order = 1)
         eval_cbf_func = partial(eval_cbf, dynamics = dynamics,
-                                cbf_gain = cbf_gain, safe_radius = safe_radius, order = 1)
+                                cbf_gain = cbf_gain, order = 1)
+
+        U_MAX = 0.25*jnp.array([1.0, 1.0])
+    
+    m = len(U_MAX)
+    var_dim = m + 1
         
     goals = [goal_pts[i] for i in range(len(goal_pts))]
 

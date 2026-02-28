@@ -6,6 +6,7 @@ import numpy as np
 from tqdm import tqdm
 from functools import partial
 import matplotlib
+# matplotlib.use("Agg")
 
 from jax import jit, numpy as jnp
 from jaxopt import BoxOSQP as OSQP
@@ -143,7 +144,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
         Q = jnp.eye(var_dim)
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
 
-        c = jnp.zeros(3)  # No linear cost term (nominal control is accounted for in CLFs)
+        c = jnp.zeros(var_dim)  # No linear cost term (nominal control is accounted for in CLFs)
 
         A = jnp.vstack([
             jnp.concatenate((u_coeff_V, jnp.array([-1.0])))[None, :],
@@ -170,7 +171,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
 
         sol = solver.run(params_obj=(Q, c), params_eq=A, params_ineq=(l, u)).params
 
-        u_sol = jnp.array([sol.primal[0][:2]]).reshape(-1, 1)
+        u_sol = jnp.array([sol.primal[0][:(var_dim-1)]]).reshape(-1, 1)
         u_opt = jnp.clip(u_sol, -u_max.reshape(-1,1), u_max.reshape(-1,1)).flatten()
 
         return u_opt
@@ -258,6 +259,8 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
 
             t0 = time.perf_counter()
             agent.pos = agent.pos + agent.x_dot(u_opt)*dt
+            if done:
+                agent.pos.at[2].set(0.0)
             t_step += time.perf_counter() - t0
 
             current_agent_pos.append(agent.pos)
@@ -317,7 +320,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     return agent_list, sim_data, goals, logs, anim
 
 def batch(indices, case="cos_sim", no_cbf = False):
-    base_dir = os.path.join(os.getcwd(), "Test_Mixed_Multi_Simple_Results/6a_3g")
+    base_dir = os.path.join(os.getcwd(), "Test_Mixed_Multi_Dubins_Results/6a_3g")
     os.makedirs(base_dir, exist_ok=True)
 
     save = True
@@ -328,7 +331,7 @@ def batch(indices, case="cos_sim", no_cbf = False):
         
         sim_params = randomized_multi_agent_sim_params(i)
         # agent_list, sim_data, goals, logs, anim = sim(sim_params, case, return_anim=False, no_cbf=no_cbf)
-        _, _, _, logs, _ = sim(sim_params, case, return_anim=False, no_cbf=no_cbf)
+        _, _, _, logs, anim = sim(sim_params, case, return_anim=True, no_cbf=no_cbf)
 
         gc.collect()
 
@@ -338,7 +341,7 @@ def batch(indices, case="cos_sim", no_cbf = False):
 
         # Generate and save logs and plots
         sim_info(sim_params, logs, save, output_dir=exp_dir)
-        # animate(anim, f"multi_competing_agents_traj_{case}", save, output_dir=exp_dir)
+        animate(anim, f"multi_competing_agents_traj_{case}", save, output_dir=exp_dir)
         # generate_multi_agent_plots(agent_list, sim_data, goals, save, output_dir=exp_dir)
 
         tqdm.write(f"Saved results for experiment {i} → {exp_dir}")
@@ -358,7 +361,7 @@ if __name__ == "__main__":
     case_list = ["no_switch"] # ["cos_sim_mean", "no_switch", "cos_sim_best"]
     no_cbf = False
 
-    indices = range(0, 8)
+    indices = range(1, 8)
     # indices = [281, 282, 284, 286, 287, 289, 293, 294, 295, 299, 300, 302, 304, 305, 322, 324, 325, 328, 332, 334, 337, 338, 339, 341, 343, 346, 352, 359, 361, 362, 365, 366, 370, 371, 372, 375, 376, 378, 388, 389, 390, 391, 393, 396, 397, 399, 403, 404, 405, 408, 409, 411, 413, 416, 418, 419, 423, 424, 425, 428, 429, 432, 435, 439, 443, 447, 450, 452, 453, 454, 455, 457, 458, 464, 465, 469, 474, 479, 482, 483, 490, 492, 493]
     
     if RUN_BATCH:

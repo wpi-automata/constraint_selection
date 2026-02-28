@@ -3,6 +3,7 @@ import jax.numpy as jnp
 from jax import grad
 
 ### CLFs ###
+@jax.jit
 def vanilla_clf(state, goal):
     return jnp.linalg.norm(state - goal) ** 2
 
@@ -36,10 +37,11 @@ def vanilla_clf_second_order(x, clf_func, dynamics, clf_gain):
     return V, Lg_Lf_V, rhs_V, grad_V_x
 
 ### CBFs ###
+@jax.jit
 def vanilla_cbf_circle(x, obstacle, safe_radius):
-    return jnp.linalg.norm(x[:2] - obstacle) ** 2 - safe_radius ** 2
+    return jnp.linalg.norm(x[:2] - obstacle[:2]) ** 2 - safe_radius ** 2
 
-def vanilla_cbf_second_order(x, cbf_func, obstacle, safe_radius, cbf_gain, dynamics):
+def vanilla_cbf_second_order(x, cbf_func, obstacle, cbf_gain, dynamics):
     """
     Given a High-Order BCBF linear inequality constraint of relative
     degree 2: 
@@ -54,10 +56,10 @@ def vanilla_cbf_second_order(x, cbf_func, obstacle, safe_radius, cbf_gain, dynam
 
         -LgLfh * u <= -[alpha1 alpha2].T [Lfh h] + Lf^2h
     """    
-    h = cbf_func(x, obstacle, safe_radius)
+    h = cbf_func(x, obstacle)
     grad_h = grad(cbf_func, argnums=0) # ∇h(x)
 
-    L_f_h = lambda x: jnp.reshape(grad_h(x, obstacle, safe_radius) @ dynamics.f(x), ())
+    L_f_h = lambda x: jnp.reshape(grad_h(x, obstacle) @ dynamics.f(x), ())
 
     Lf_2_h = grad(L_f_h)(x) @ dynamics.f(x)
     Lg_Lf_h = grad(L_f_h)(x) @ dynamics.g(x)
@@ -67,6 +69,6 @@ def vanilla_cbf_second_order(x, cbf_func, obstacle, safe_radius, cbf_gain, dynam
     
     rhs = coeff@jnp.array([L_f_h(x), h]) + Lf_2_h
 
-    return h, Lg_Lf_h, rhs, grad_h(x, obstacle, safe_radius)
+    return h, Lg_Lf_h, rhs, grad_h(x, obstacle)
     
 

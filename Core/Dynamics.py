@@ -200,7 +200,7 @@ class NonlinearSingleIntegrator:
     def x_dot(self, x, u):
         return self.f(x) + self.g(x) @ u
 
-class DubinsDynamics:
+class DubinsDynamics(ControlAffineDynamics):
     """2D Dubins Car Model with constant velocity and control over heading rate."""
 
     def __init__(self, Q=None):
@@ -297,7 +297,7 @@ class UnicyleDynamics:
         return (self.f(x) + self.g(x) @ (u.reshape(u.shape[0], -1))).reshape(x.shape)
 
 
-class DubinsMultCtrlDynamics:
+class DubinsMultCtrlDynamics(ControlAffineDynamics):
     """2D Dubins Car Model with constant velocity and control over heading rate."""
 
     def __init__(self, Q=None):
