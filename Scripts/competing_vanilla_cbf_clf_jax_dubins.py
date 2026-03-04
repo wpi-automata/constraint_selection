@@ -26,6 +26,7 @@ def sim(sim_params, case):
         dynamics,
         min_dwell_time_threshold, last_switch_time,
         cbf_threshold, clf_completion_threshold,
+        goal_completion_threshold,
         similarity_angle_threshold,
         x_true, u_opt, goal1, goal2, obstacle
     ) = (
@@ -36,6 +37,7 @@ def sim(sim_params, case):
         sim_params["dynamics"],
         sim_params["min_dwell_time_threshold"], sim_params["last_switch_time"],
         sim_params["cbf_threshold"], sim_params["clf_completion_threshold"],
+        sim_params["goal_completion_threshold"],
         sim_params["similarity_angle_threshold"],
         sim_params["x_true"], sim_params["u_opt"],
         sim_params["goal1"], sim_params["goal2"], sim_params["obstacle"],
@@ -65,7 +67,7 @@ def sim(sim_params, case):
     data["V2"] = []
     data["CBF"] = []
 
-    x_traj.append(x_true[:2])
+    x_traj.append(x_true)
 
     fixed_goal_clf1 = partial(clf_func, goal=goal1)
     fixed_goal_clf2 = partial(clf_func, goal=goal2)
@@ -78,9 +80,9 @@ def sim(sim_params, case):
         v_x = x_dot[0]
         v_y = x_dot[1]
 
-        V1, Lg_Lf_V1, rhs_V1, grad_V1_x = second_order_clf(x, clf_1, dynamics, clf_gain)
+        V1, Lg_Lf_V1, rhs_V1, grad_V1_x = second_order_clf(x, clf_1, dynamics, clf_gain, k1=1.0, k0=4.0)
 
-        V2, Lg_Lf_V2, rhs_V2, grad_V2_x = second_order_clf(x, clf_2, dynamics, clf_gain)
+        V2, Lg_Lf_V2, rhs_V2, grad_V2_x = second_order_clf(x, clf_2, dynamics, clf_gain, k1=1.0, k0=4.0)
 
         h, Lg_Lf_h, rhs, grad_h_x = second_order_cbf(x, cbf, obstacle, cbf_gain, dynamics)
 
@@ -149,7 +151,8 @@ def sim(sim_params, case):
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
         u_nom = jnp.array([0.0])
 
-        c = jnp.append(-2.0*u_nom.flatten(), 0.0) # for no u_nom, set linear cost c = jnp.zeros(3) 
+        # c = jnp.append(-2.0*u_nom.flatten(), 0.0) # for no u_nom, set linear cost c = jnp.zeros(3) 
+        c = jnp.zeros(var_dim)
         
         A = jnp.vstack([
             jnp.concatenate((Lg_Lf_V, jnp.array([-1.0])))[None, :],  # LgLfV u <= -[omega_1 omega_2].T @[V_dot V] - Lf^2V
@@ -216,11 +219,11 @@ def sim(sim_params, case):
         # L_f_h_list.append(L_f_h)
         # L_g_h_list.append(L_g_h)
 
-        if not reached_goal[0] and V1 <= clf_completion_threshold:
+        if not reached_goal[0] and jnp.linalg.norm(x_true[:2] - goal1) <= goal_completion_threshold:
             reached_goal[0] = True
             logs.append(f"Reached goal 1 at {t:.3f} and x = {np.round(x_measured, 3)}")
 
-        if not reached_goal[1] and V2 <= clf_completion_threshold:
+        if not reached_goal[1] and jnp.linalg.norm(x_true[:2] - goal2) <= goal_completion_threshold:
             reached_goal[1] = True
             logs.append(f"Reached goal 2 at {t:.3f} and x = {np.round(x_measured, 3)}")
 
@@ -297,7 +300,7 @@ def sim(sim_params, case):
         x_true = x_true + dt * dynamics.x_dot(x_true, u_opt)
 
         # Store for plotting
-        x_traj.append(x_true[:2].copy())
+        x_traj.append(x_true.copy())
         u_traj.append(u_opt)
         data["V1"].append(V1)
         data["V2"].append(V2)
@@ -321,7 +324,7 @@ def sim(sim_params, case):
     # plt.grid(True)
 
     exp_data = ExperimentData(
-        x_traj=np.array(x_traj),
+        state_traj=np.array(x_traj),
         goal1=goal1,
         goal2=goal2,
         goal_switches=goal_switches_list,
@@ -371,7 +374,7 @@ def batch(N=3, case="cos_sim"):
 def main(case, exp_dir = "Results"):
     sim_params = fixed_sim_params()
     exp_data, logs = sim(sim_params, case)
-    generate_plots(exp_data, save=False, output_dir=exp_dir, plot=["traj"])
+    generate_plots(exp_data, save=False, output_dir=exp_dir, plot=["traj", "controls", 'velocities'])
     sim_info(sim_params, logs, save=False, output_dir=exp_dir)
 
 if __name__ == "__main__":
