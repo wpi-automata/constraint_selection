@@ -15,7 +15,7 @@ from tqdm import tqdm
 
 @dataclass
 class ExperimentData:
-    x_traj: np.ndarray
+    state_traj: np.ndarray
     goal1: np.ndarray
     goal2: np.ndarray
     goal_switches: List
@@ -120,6 +120,7 @@ def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
     ax.set_ylabel("y")
     ax.set_title("System Trajectory")
     ax.grid()
+    ax.axis('equal')
 
     return fig
 
@@ -158,7 +159,6 @@ def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_op
     return fig
 
 def plot_controls_multi(trimmed_time, V_list_dict, CBF_list_dict, goal_colors, agent_colors, u_opt_list, agent = None):
-
     fig, axs = plt.subplots(2, 1, figsize=(10, 10))
     ax1, ax2 = axs.flatten()
 
@@ -177,8 +177,9 @@ def plot_controls_multi(trimmed_time, V_list_dict, CBF_list_dict, goal_colors, a
     # --- Subplot 2: u_opt ---
     u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
 
-    ax2.plot(trimmed_time, u_opt_array[:, 0], label="x_dot")
-    ax2.plot(trimmed_time, u_opt_array[:, 1], label="y_dot")
+    for i in range(u_opt_array.shape[1]):
+        ax2.plot(trimmed_time, u_opt_array[:, i], label=f"u_{i+1}")
+
     ax2.set_xlabel("Time (s)")
     ax2.set_ylabel("Control input")
     ax2.set_title("Optimal control inputs over time")
@@ -248,8 +249,31 @@ def plot_gradients_D(grad_V_list, CBF_list_dict, cos_sim_dict, trimmed_time, goa
 
     return fig_gv
 
-def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', 'gradients_D']):
-    traj_array     = exp.x_traj
+def plot_velocity_heading(traj_array):
+    velocity = traj_array[:, 2]
+    heading  = traj_array[:, 3]
+    steps    = np.arange(len(velocity))
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+
+    ax1.plot(steps, velocity, color="steelblue", linewidth=1.5, label="Velocity")
+    ax1.set_ylabel("Velocity (m/s)")
+    ax1.set_title("Velocity over Time")
+    ax1.legend(loc="upper right")
+    ax1.grid(True, alpha=0.3)
+
+    ax2.plot(steps, heading, color="darkorange", linewidth=1.5, label="Heading")
+    ax2.set_ylabel("Heading (°)")
+    ax2.set_xlabel("Time Step")
+    ax2.set_title("Heading over Time")
+    ax2.legend(loc="upper right")
+    ax2.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+    return fig
+    
+def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', 'gradients_D', 'velocities']):
+    state_array    = exp.state_traj
     goal1          = exp.goal1
     goal2          = exp.goal2
     goal_switches  = exp.goal_switches
@@ -263,7 +287,8 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
     grad_V_list    = exp.grad_V_list
     D_list         = exp.D_list
 
-    traj_array = np.array(traj_array)
+    traj_array = state_array[:, :2]
+
     goals = [goal1, goal2]
     goal_colors = {1: "blue", 2: "green"}
 
@@ -283,6 +308,8 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
         fig2 = plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_opt_list)
     if 'gradients_D' in plot:
         fig3 = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches, goal_colors)
+    if 'velocities' in plot:
+        fig4 = plot_velocity_heading(state_array)
     
     if save:
 
@@ -291,7 +318,7 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
             os.makedirs(output_dir, exist_ok=True)
 
 
-        for fig, plot_name in [(fig1, "traj"), (fig2, 'controls'), (fig3, 'gradients_D')]:
+        for fig, plot_name in [(fig1, "traj"), (fig2, 'controls'), (fig3, 'gradients_D'), (fig4, 'velocities')]:
             if fig is not None:
                 fig.savefig(os.path.join(output_dir, f"{plot_name}.png"), dpi=300)
                 plt.close(fig)
@@ -330,7 +357,7 @@ def generate_multi_agent_plots(agent_list, sim_data, goals, save=False, output_d
 
         figs[agent.id] = {}
         figs[agent.id]["controls"] = plot_controls_multi(trimmed_time, sim_data[agent.id]["V_list_dict"], sim_data[agent.id]["CBF_data_dict"], goal_colors, agent_colors, u_list, agent)
-        figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, sim_data[agent.id]["CBF_data_dict"], sim_data[agent.id]["cos_sim_dict"], trimmed_time, goal_switches_list, goal_colors, agent_colors, agent)
+        # figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, sim_data[agent.id]["CBF_data_dict"], sim_data[agent.id]["cos_sim_dict"], trimmed_time, goal_switches_list, goal_colors, agent_colors, agent)
     
     if save:
 
@@ -390,11 +417,13 @@ def animate(anim, save_name, save=False, output_dir = None):
             os.makedirs(output_dir, exist_ok=True)
 
         anim.save(
-            f"{output_dir}/{save_name}.gif",
-            dpi=150,
-            writer="pillow",
-            progress_callback=anim_save_progress(),
-        )
+                f"{output_dir}/{save_name}.mp4",
+                dpi=80,
+                writer="ffmpeg",
+                fps=30,
+                extra_args=['-vcodec', 'libx264', '-crf', '23'],
+                progress_callback=anim_save_progress(),
+            )
 
         print(f"Saved animation to: {output_dir}")
 
