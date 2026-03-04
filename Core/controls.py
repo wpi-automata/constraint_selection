@@ -3,11 +3,11 @@ import jax.numpy as jnp
 from jax import grad
 
 ### CLFs ###
-@jax.jit
+# @jax.jit
 def vanilla_clf(state, goal):
     return jnp.linalg.norm(state - goal) ** 2
 
-@jax.jit
+# @jax.jit
 def vanilla_clf_dubins(state, goal):
     px, py, v, th = state
     gx, gy = goal
@@ -15,11 +15,22 @@ def vanilla_clf_dubins(state, goal):
     dx = px - gx
     dy = py - gy
 
-    V = 0.5 * (dx * dx + dy * dy)
+    V = 0.5 * (dx * dx + dy * dy) #+ v**2
 
     return V
 
-def vanilla_clf_second_order(x, clf_func, dynamics, clf_gain):
+def vanilla_clf_mult_dubins(state, goal):
+    px, py, v, th = state
+    gx, gy = goal
+
+    dx = px - gx
+    dy = py - gy
+
+    V = 0.5 * (dx * dx + dy * dy) + v**2
+
+    return V
+
+def vanilla_clf_second_order(x, clf_func, dynamics, clf_gain, k1, k0):
     V = clf_func(x)
     grad_V = grad(clf_func, argnums=0)
     grad_V_x = grad_V(x)
@@ -28,8 +39,6 @@ def vanilla_clf_second_order(x, clf_func, dynamics, clf_gain):
     Lf_2_V = grad(L_f_V)(x) @ dynamics.f(x)
     Lg_Lf_V = grad(L_f_V)(x) @ dynamics.g(x)
 
-    k1 = 2.0
-    k0 = 1.0
     coeff = clf_gain*jnp.array([k1, k0])
 
     rhs_V = -coeff@jnp.array([L_f_V(x), V]) - Lf_2_V 
@@ -37,7 +46,7 @@ def vanilla_clf_second_order(x, clf_func, dynamics, clf_gain):
     return V, Lg_Lf_V, rhs_V, grad_V_x
 
 ### CBFs ###
-@jax.jit
+# @jax.jit
 def vanilla_cbf_circle(x, obstacle, safe_radius):
     return jnp.linalg.norm(x[:2] - obstacle[:2]) ** 2 - safe_radius ** 2
 
