@@ -1,5 +1,5 @@
 
-from Core.Dynamics import SimpleDynamics, DubinsDynamics
+from Core.Dynamics import SimpleDynamics, DubinsDynamics, DubinsMultCtrlDynamics
 from Core.controls import *
 import numpy as np
 import random
@@ -214,9 +214,8 @@ def randomized_multi_agent_sim_params(seed=None):
         np.random.seed(seed)
         random.seed(seed)
 
-    # --- Simulation parameters ---
     dt = 0.1
-    N = 2000
+    N = 10000
     clf_slack_penalty = 1.0
     safe_radius = 0.1
     clf_gain = 10.0
@@ -232,8 +231,8 @@ def randomized_multi_agent_sim_params(seed=None):
     u_opt = np.zeros(dynamics.g(np.zeros(dynamics.state_dim)).shape[1])
     time_delay = 0 # number of iterations
 
-    num_agents = 6
-    num_goals = 3
+    num_agents = 9
+    num_goals = 5
 
     pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-2.0, high=2.0,
                                                num_agents = num_agents, num_goals = num_goals) # This function will automatically use the seed defined above
@@ -257,9 +256,12 @@ def randomized_multi_agent_sim_params(seed=None):
 
         clf_func = vanilla_clf_dubins
         cbf_func = partial(vanilla_cbf_circle, safe_radius = safe_radius)
+
+        second_order_fun = partial(vanilla_clf_second_order, k1 = 2.0, k0 = 1.0)
+
         eval_clf_func = partial(eval_clf, dynamics = dynamics,
                                 clf_gain = clf_gain, order = 2,
-                                second_order_fun = vanilla_clf_second_order)
+                                second_order_fun = second_order_fun)
 
         eval_cbf_func = partial(eval_cbf, dynamics = dynamics, 
                                 cbf_gain = cbf_gain, order = 2,
@@ -267,7 +269,40 @@ def randomized_multi_agent_sim_params(seed=None):
 
         U_MAX = 0.25*jnp.array([1.0])
 
-    else:
+    if isinstance(dynamics, DubinsMultCtrlDynamics):
+        # min_dwell_time_threshold = 0.8*dt
+        # cbf_threshold = 0.5 # 0.00025
+        # --- Simulation parameters ---
+        dt = 0.01
+        N = 4000
+        clf_slack_penalty = 0.1
+        safe_radius = 0.1
+        clf_gain = 1.0
+        cbf_gain = 2.5
+
+        v0 = 0.05  # constant velocity
+
+        init_poses = [
+            np.array([pt[0], pt[1], v0, np.random.uniform(0, 2*np.pi)])
+            for pt in agent_pts
+        ]
+
+        clf_func = vanilla_clf_mult_dubins
+        second_order_fun = partial(vanilla_clf_second_order, k1 = 1.0, k0 = 4.0)
+
+        cbf_func = partial(vanilla_cbf_circle, safe_radius = safe_radius)
+
+        eval_clf_func = partial(eval_clf, dynamics = dynamics,
+                                clf_gain = clf_gain, order = 2,
+                                second_order_fun = second_order_fun)
+
+        eval_cbf_func = partial(eval_cbf, dynamics = dynamics, 
+                                cbf_gain = cbf_gain, order = 2,
+                                second_order_fun = vanilla_cbf_second_order)
+
+        U_MAX = jnp.array([0.2, 5.0])
+
+    elif isinstance(dynamics, SimpleDynamics):
         init_poses = [agent_pts[i] for i in range(len(agent_pts))]
         clf_func = vanilla_clf
         cbf_func = partial(vanilla_cbf_circle, safe_radius = safe_radius)
@@ -316,7 +351,7 @@ def randomized_multi_agent_sim_params(seed=None):
     return randomized_params
 
 def fixed_multi_sim_params():
-     # --- Simulation parameters ---
+    # --- Simulation parameters ---
     dt = 0.01
     N = 1000
     clf_slack_penalty = 1.0
@@ -382,19 +417,18 @@ def fixed_multi_sim_params():
     return sim_params
 
 def fixed_sim_params():
-    # --- Simulation parameters ---
-    dt = 0.1
-    N = 4000
-    clf_slack_penalty = 1e6
-    safe_radius = 0.5
+    dt = 0.01
+    N = 2000
+    clf_slack_penalty = 1e6 # 0.1
+    safe_radius = 0.5 # 0.1
     clf_gain = 1.0
-    cbf_gain = 5.0
-    # U_MAX = jnp.array([0.05, 1.0])
-    U_MAX = jnp.array([5.0])
-    m = len(U_MAX)
-    var_dim = m + 1
+    cbf_gain = 2.5
+    U_MAX = jnp.array([0.2, 5.0])
+    
+    dynamics = DubinsMultCtrlDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
 
-    dynamics = DubinsDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
+    m = dynamics.g(np.zeros(dynamics.state_dim)).shape[1]
+    var_dim = m + 1
 
     # --- Thresholds ---
     min_dwell_time_threshold = 4.0
@@ -402,13 +436,14 @@ def fixed_sim_params():
     cbf_threshold = 5.0
     clf_completion_threshold = 0.05
     similarity_angle_threshold = 0.1
+    goal_completion_threshold = 0.25 
 
     # --- Initial and environment states ---
-    x_true = np.array([-10.0, -1.0, 0.25, 0.1])
+    x_true = np.array([-10.0, -1.0, 0.5, 0.001])
     goal1 = np.array([-1.75, -1.0])
-    goal2 = np.array([-0.5,  -1.0])
+    goal2 = np.array([-0.15,  -1.0])
     obstacle = np.array([-1.0, -1.0])
-    u_opt = np.zeros(1)
+    u_opt = np.zeros(m)
 
     # --- Wrap everything ---
     sim_params = {
@@ -426,7 +461,7 @@ def fixed_sim_params():
         "last_switch_time": last_switch_time,
         "cbf_threshold": cbf_threshold,
         "clf_completion_threshold": clf_completion_threshold,
-        # "goal_completion_threshold": goal_completion_threshold,
+        "goal_completion_threshold": goal_completion_threshold,
         "similarity_angle_threshold": similarity_angle_threshold,
         "x_true": x_true,
         "u_opt": u_opt,
