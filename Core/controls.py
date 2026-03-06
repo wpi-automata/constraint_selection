@@ -7,7 +7,7 @@ from jax import grad
 def vanilla_clf(state, goal):
     return jnp.linalg.norm(state - goal) ** 2
 
-# @jax.jit
+@jax.jit
 def vanilla_clf_dubins(state, goal):
     px, py, v, th = state
     gx, gy = goal
@@ -46,7 +46,7 @@ def vanilla_clf_second_order(x, clf_func, dynamics, clf_gain, k1, k0):
     return V, Lg_Lf_V, rhs_V, grad_V_x
 
 ### CBFs ###
-# @jax.jit
+@jax.jit
 def vanilla_cbf_circle(x, obstacle, safe_radius):
     return jnp.linalg.norm(x[:2] - obstacle[:2]) ** 2 - safe_radius ** 2
 
