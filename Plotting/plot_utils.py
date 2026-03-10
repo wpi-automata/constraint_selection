@@ -126,7 +126,7 @@ def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
 
 def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_opt_list, agent_id = None):
 
-    fig, axs = plt.subplots(2, 1, figsize=(10, 10))
+    fig, axs = plt.subplots(2, 1, figsize=(10, 10), sharex=True)
     ax1, ax2 = axs.flatten()
 
     # --- Subplot 1: values over time ---
@@ -143,8 +143,8 @@ def plot_controls(trimmed_time, V1_array, V2_array, CBF_array, goal_colors, u_op
     # --- Subplot 2: u_opt ---
     u_opt_array = np.array(u_opt_list)  # shape: (N, 2)
 
-    ax2.plot(trimmed_time, u_opt_array[:, 0], label="x_dot")
-    ax2.plot(trimmed_time, u_opt_array[:, 1], label="y_dot")
+    ax2.plot(trimmed_time, u_opt_array[:, 1], label="yaw_rate")
+    ax2.plot(trimmed_time, u_opt_array[:, 0], label="acc")
     ax2.set_xlabel("Time (s)")
     ax2.set_ylabel("Control input")
     ax2.set_title("Optimal control inputs over time")
@@ -249,12 +249,12 @@ def plot_gradients_D(grad_V_list, CBF_list_dict, cos_sim_dict, trimmed_time, goa
 
     return fig_gv
 
-def plot_velocity_heading(traj_array):
+def plot_velocity_heading(traj_array, dt):
     velocity = traj_array[:, 2]
     heading  = traj_array[:, 3]
-    steps    = np.arange(len(velocity))
+    steps    = np.arange(len(velocity))*dt
 
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 10), sharex=True)
 
     ax1.plot(steps, velocity, color="steelblue", linewidth=1.5, label="Velocity")
     ax1.set_ylabel("Velocity (m/s)")
@@ -309,7 +309,7 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
     if 'gradients_D' in plot:
         fig3 = plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches, goal_colors)
     if 'velocities' in plot:
-        fig4 = plot_velocity_heading(state_array)
+        fig4 = plot_velocity_heading(state_array, dt)
     
     if save:
 
