@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import List, Dict, Any, Optional
 from pprint import pprint
 
-from matplotlib.animation import FuncAnimation
+from matplotlib.animation import FuncAnimation, FFMpegWriter
 from matplotlib.widgets import Button
 
 from matplotlib.collections import PathCollection
@@ -416,14 +416,17 @@ def animate(anim, save_name, save=False, output_dir = None):
             output_dir = os.path.join(os.getcwd(), "Results")
             os.makedirs(output_dir, exist_ok=True)
 
+        writer = FFMpegWriter(
+                                fps=30,
+                                extra_args=['-vcodec', 'libx264', '-crf', '23']
+                            )
+
         anim.save(
-                f"{output_dir}/{save_name}.mp4",
-                dpi=80,
-                writer="ffmpeg",
-                fps=30,
-                extra_args=['-vcodec', 'libx264', '-crf', '23'],
-                progress_callback=anim_save_progress(),
-            )
+            f"{output_dir}/{save_name}.mp4",
+            dpi=80,
+            writer=writer,
+            progress_callback=anim_save_progress(),
+        )
 
         print(f"Saved animation to: {output_dir}")
 

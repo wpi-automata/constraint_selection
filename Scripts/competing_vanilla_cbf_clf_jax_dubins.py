@@ -153,13 +153,8 @@ def sim(sim_params, case):
         # QP Matrices
         Q = jnp.eye(var_dim)
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
-        # u_nom = jnp.array([0.0])
 
-        if nominal_controller is not None:
-            u_nom = nominal_controller(state, goal)
-            c = jnp.append(-2.0*u_nom.flatten(), 0.0) # for no u_nom, set linear cost c = jnp.zeros(3) 
-        else:
-            c = jnp.zeros(var_dim)
+        c = jnp.zeros(var_dim) # for no u_nom, set linear cost to zero
        
         A_rows = []
         u_rows = []
@@ -170,6 +165,9 @@ def sim(sim_params, case):
             A_rows.append(jnp.concatenate((Lg_Lf_V, jnp.array([-1.0])))[None, :])
             u_rows.append((rhs_V + 1e-6).squeeze())
             l_rows.append(-jnp.inf)
+        else:
+            u_nom = nominal_controller(state, goal)
+            c = jnp.append(-2.0*u_nom.flatten(), 0.0)
 
         # CBF
         A_rows.append(jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :])

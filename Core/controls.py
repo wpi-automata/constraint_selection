@@ -75,7 +75,7 @@ def braun_clf_controller(state, goal):
     return jnp.array([u1, u2])
 
 @jax.jit
-def unicycle_proportional_controller(state, goal):
+def unicycle_proportional_controller(state, goal, v_d=None):
     # adopted from: https://github.com/bardhh/cbfkit/blob/main/src/cbfkit/systems/unicycle/models/accel_unicycle/controllers/proportional_controller.py
 
     _, _, v, theta = state
@@ -95,7 +95,8 @@ def unicycle_proportional_controller(state, goal):
     theta_error = (theta_error + jnp.pi) % (2 * jnp.pi) - jnp.pi
 
     # Desired velocity
-    v_d = Kp_pos * dist
+    if v_d is None:
+        v_d = Kp_pos * dist
     v_d = jnp.minimum(2.0, v_d)
 
     # Acceleration control

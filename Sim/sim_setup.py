@@ -215,24 +215,24 @@ def randomized_multi_agent_sim_params(seed=None):
         random.seed(seed)
 
     dt = 0.1
-    N = 10000
+    N = 2000
     clf_slack_penalty = 1.0
     safe_radius = 0.1
     clf_gain = 10.0
     cbf_gain = 1.0
 
-    dynamics = DubinsDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
+    dynamics = DubinsMultCtrlDynamics() # SimpleDynamics()
 
     # --- Thresholds ---
     min_dwell_time_threshold = 4.0
     cbf_threshold = 0.00025
-    goal_completion_threshold = 0.25 # When using euclidean-based goal completion
+    goal_completion_threshold = 0.2 # When using euclidean-based goal completion
     similarity_angle_threshold = 0.1
     u_opt = np.zeros(dynamics.g(np.zeros(dynamics.state_dim)).shape[1])
     time_delay = 0 # number of iterations
 
-    num_agents = 9
-    num_goals = 5
+    num_agents = 3
+    num_goals = 2
 
     pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.2, low=-2.0, high=2.0,
                                                num_agents = num_agents, num_goals = num_goals) # This function will automatically use the seed defined above
@@ -241,6 +241,8 @@ def randomized_multi_agent_sim_params(seed=None):
     goal_pts  = pts[num_agents:]
 
     goal_assignments = random_goal_assignments_fixed(num_agents, num_goals, goals_per_agent = num_goals)
+
+    nominal_controller = None
 
     # construct automatically
     if isinstance(dynamics, DubinsDynamics):
@@ -270,17 +272,14 @@ def randomized_multi_agent_sim_params(seed=None):
         U_MAX = 0.25*jnp.array([1.0])
 
     if isinstance(dynamics, DubinsMultCtrlDynamics):
-        # min_dwell_time_threshold = 0.8*dt
-        # cbf_threshold = 0.5 # 0.00025
-        # --- Simulation parameters ---
         dt = 0.01
-        N = 4000
+        N = 3000
         clf_slack_penalty = 0.1
         safe_radius = 0.1
         clf_gain = 1.0
-        cbf_gain = 2.5
+        cbf_gain = 1e2 # 2.5
 
-        v0 = 0.05  # constant velocity
+        v0 = 0.5  # initial velocity
 
         init_poses = [
             np.array([pt[0], pt[1], v0, np.random.uniform(0, 2*np.pi)])
@@ -300,7 +299,9 @@ def randomized_multi_agent_sim_params(seed=None):
                                 cbf_gain = cbf_gain, order = 2,
                                 second_order_fun = vanilla_cbf_second_order)
 
-        U_MAX = jnp.array([0.2, 5.0])
+        U_MAX = jnp.array([100.0, 100.0])
+
+        nominal_controller = unicycle_proportional_controller
 
     elif isinstance(dynamics, SimpleDynamics):
         init_poses = [agent_pts[i] for i in range(len(agent_pts))]
@@ -345,7 +346,8 @@ def randomized_multi_agent_sim_params(seed=None):
         "init_poses": init_poses,
         "goals": goals,
         "goal_assignments": goal_assignments,
-        "time_delay": time_delay
+        "time_delay": time_delay,
+        "nominal_controller": nominal_controller,
     }
 
     return randomized_params
