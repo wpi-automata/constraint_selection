@@ -4,7 +4,7 @@ from tqdm import tqdm
 from functools import partial
 
 import jax.numpy as jnp
-from jax import jit, grad
+from jax import jit
 from jaxopt import BoxOSQP as OSQP
 
 # from Core.controls import vanilla_cbf_circle_higher_order as cbf, dubins_goal_clf_analytical_terms as second_order_clf, vanilla_clf_dubins_2D as clf
@@ -22,25 +22,27 @@ def sim(sim_params, case):
 
     (
         dt, N, clf_slack_penalty, safe_radius,
-        clf_gain, cbf_gain, U_MAX, m, var_dim,
+        clf_gain, cbf_gain, U_MAX, var_dim,
         dynamics,
         min_dwell_time_threshold, last_switch_time,
-        cbf_threshold, clf_completion_threshold,
+        cbf_threshold,
         goal_completion_threshold,
         similarity_angle_threshold,
-        x_true, u_opt, goal1, goal2, obstacle
+        x_true, u_opt, goal1, goal2, obstacle,
+        nominal_controller
     ) = (
         sim_params["dt"], sim_params["N"],
         sim_params["clf_slack_penalty"], sim_params["safe_radius"],
         sim_params["clf_gain"], sim_params["cbf_gain"],
-        sim_params["U_MAX"], sim_params["m"], sim_params["var_dim"],
+        sim_params["U_MAX"], sim_params["var_dim"],
         sim_params["dynamics"],
         sim_params["min_dwell_time_threshold"], sim_params["last_switch_time"],
-        sim_params["cbf_threshold"], sim_params["clf_completion_threshold"],
+        sim_params["cbf_threshold"], 
         sim_params["goal_completion_threshold"],
         sim_params["similarity_angle_threshold"],
         sim_params["x_true"], sim_params["u_opt"],
         sim_params["goal1"], sim_params["goal2"], sim_params["obstacle"],
+        sim_params["nominal_controller"]
     )
 
     solver = OSQP()
@@ -68,6 +70,8 @@ def sim(sim_params, case):
     data["CBF"] = []
 
     x_traj.append(x_true)
+
+    goals = [goal1, goal2]
 
     fixed_goal_clf1 = partial(clf_func, goal=goal1)
     fixed_goal_clf2 = partial(clf_func, goal=goal2)
@@ -145,34 +149,61 @@ def sim(sim_params, case):
     goal_switches = {}
     goal_switches[0] = current_clf
 
-    def solve_qp(V, Lg_Lf_V, rhs_V, h, Lg_Lf_h, rhs):
+    def solve_qp(state, goal, Lg_Lf_V, rhs_V, Lg_Lf_h, rhs):
         # QP Matrices
         Q = jnp.eye(var_dim)
         Q = Q.at[-1, -1].set(2*clf_slack_penalty)
-        u_nom = jnp.array([0.0])
+        # u_nom = jnp.array([0.0])
 
-        # c = jnp.append(-2.0*u_nom.flatten(), 0.0) # for no u_nom, set linear cost c = jnp.zeros(3) 
-        c = jnp.zeros(var_dim)
-        
-        A = jnp.vstack([
-            jnp.concatenate((Lg_Lf_V, jnp.array([-1.0])))[None, :],  # LgLfV u <= -[omega_1 omega_2].T @[V_dot V] - Lf^2V
-            jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :], # LHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
-            jnp.eye(var_dim)
-        ])
+        if nominal_controller is not None:
+            u_nom = nominal_controller(state, goal)
+            c = jnp.append(-2.0*u_nom.flatten(), 0.0) # for no u_nom, set linear cost c = jnp.zeros(3) 
+        else:
+            c = jnp.zeros(var_dim)
+       
+        A_rows = []
+        u_rows = []
+        l_rows = []
+
+        # CLF
+        if nominal_controller is None:
+            A_rows.append(jnp.concatenate((Lg_Lf_V, jnp.array([-1.0])))[None, :])
+            u_rows.append((rhs_V + 1e-6).squeeze())
+            l_rows.append(-jnp.inf)
+
+        # CBF
+        A_rows.append(jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :])
+        u_rows.append((rhs).squeeze())
+        l_rows.append(-jnp.inf)
+
+        # Control values and slack
+        A_rows.append(jnp.eye(var_dim))
+        u_rows.append(jnp.hstack([U_MAX, jnp.inf]))
+        l_rows.append(jnp.hstack([-U_MAX, 0.0]))
+
+        A = jnp.vstack(A_rows)
+        u = jnp.hstack(u_rows)
+        l = jnp.hstack(l_rows)
+
+        # A = jnp.vstack([
+        #     # jnp.concatenate((Lg_Lf_V, jnp.array([-1.0])))[None, :],  # LgLfV u <= -[omega_1 omega_2].T @[V_dot V] - Lf^2V
+        #     jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :], # LHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
+        #     jnp.eye(var_dim)
+        # ])
     
-        u = jnp.hstack([
-            (rhs_V + 1e-6).squeeze(),
-            (rhs).squeeze(), # RHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
-            U_MAX, 
-            jnp.inf # no upper limit on slack
-        ])
+        # u = jnp.hstack([
+        #     # (rhs_V + 1e-6).squeeze(),
+        #     (rhs).squeeze(), # RHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
+        #     U_MAX, 
+        #     jnp.inf # no upper limit on slack
+        # ])
 
-        l = jnp.hstack([
-            -jnp.inf, # No lower limit on CLF condition
-            -jnp.inf, # No lower limit on CBF condition
-            -U_MAX,
-            0.0 # slack can't be negative
-        ])
+        # l = jnp.hstack([
+        #     # -jnp.inf, # No lower limit on CLF condition
+        #     -jnp.inf, # No lower limit on CBF condition
+        #     -U_MAX,
+        #     0.0 # slack can't be negative
+        # ])
 
         sol = solver.run(params_obj=(Q, c), params_eq=A, params_ineq=(l, u)).params
         return sol
@@ -288,10 +319,10 @@ def sim(sim_params, case):
         # L_g_V_list.append(L_g_V)
         grad_V_list.append(grad_V_value)
         
-        sol = solve_qp_cpu(V, Lg_Lf_V, rhs_V, h, Lg_Lf_h, rhs)
         # Lg_Lf_V_list.append(Lg_Lf_V)
         # rhs_V_list.append(rhs_V)
 
+        sol =  solve_qp_cpu(x_true, goals[current_clf-1], Lg_Lf_V, rhs_V, Lg_Lf_h, rhs)
         u_sol = jnp.array(sol.primal[0][:-1]).reshape(-1, 1)
         u_opt = jnp.clip(u_sol, -U_MAX.reshape(-1,1), U_MAX.reshape(-1,1)).flatten()
 
@@ -374,8 +405,8 @@ def batch(N=3, case="cos_sim"):
 def main(case, exp_dir = "Results"):
     sim_params = fixed_sim_params()
     exp_data, logs = sim(sim_params, case)
-    generate_plots(exp_data, save=False, output_dir=exp_dir, plot=["traj", "controls", 'velocities'])
     sim_info(sim_params, logs, save=False, output_dir=exp_dir)
+    generate_plots(exp_data, save=False, output_dir=exp_dir, plot=["traj", "controls", 'velocities'])
 
 if __name__ == "__main__":
 

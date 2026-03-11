@@ -82,7 +82,7 @@ def unicycle_proportional_controller(state, goal):
     goal = jnp.array(goal)
 
     Kp_pos = 1.0
-    Kp_theta = 1.0
+    Kp_theta = 0.5
 
     error_pos = jnp.subtract(goal[:2], state[:2])
     theta_d = jnp.arctan2(error_pos[1], error_pos[0])

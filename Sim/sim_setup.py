@@ -419,11 +419,11 @@ def fixed_multi_sim_params():
 def fixed_sim_params():
     dt = 0.01
     N = 2000
-    clf_slack_penalty = 1e6 # 0.1
+    clf_slack_penalty = 0.1
     safe_radius = 0.5 # 0.1
     clf_gain = 1.0
-    cbf_gain = 2.5
-    U_MAX = jnp.array([0.2, 5.0])
+    cbf_gain = 1e3 #2.5
+    U_MAX = jnp.array([100.0, 100.0])
     
     dynamics = DubinsMultCtrlDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
 
@@ -436,14 +436,16 @@ def fixed_sim_params():
     cbf_threshold = 5.0
     clf_completion_threshold = 0.05
     similarity_angle_threshold = 0.1
-    goal_completion_threshold = 0.25 
+    goal_completion_threshold = 0.1
 
     # --- Initial and environment states ---
     x_true = np.array([-10.0, -1.0, 0.5, 0.001])
-    goal1 = np.array([-1.75, -1.0])
+    goal1 = np.array([-6.0, -1.0])
     goal2 = np.array([-0.15,  -1.0])
-    obstacle = np.array([-1.0, -1.0])
+    obstacle = np.array([-2.0, -1.0])
     u_opt = np.zeros(m)
+
+    nominal_controller = unicycle_proportional_controller
 
     # --- Wrap everything ---
     sim_params = {
@@ -468,6 +470,7 @@ def fixed_sim_params():
         "goal1": goal1,
         "goal2": goal2,
         "obstacle": obstacle,
+        "nominal_controller": nominal_controller,
     }
 
     return sim_params
