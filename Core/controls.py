@@ -3,7 +3,7 @@ import jax.numpy as jnp
 from jax import grad
 
 ### CLFs ###
-# @jax.jit
+@jax.jit
 def vanilla_clf(state, goal):
     return jnp.linalg.norm(state - goal) ** 2
 

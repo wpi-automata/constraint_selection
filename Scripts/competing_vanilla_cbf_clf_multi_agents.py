@@ -5,8 +5,6 @@ import gc
 import numpy as np
 from tqdm import tqdm
 from functools import partial
-import matplotlib
-# matplotlib.use("Agg")
 
 from jax import jit, numpy as jnp
 from jaxopt import BoxOSQP as OSQP
@@ -194,10 +192,13 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     t_log_cbf = 0.0
     t_log_cos = 0.0
     t_log_state = 0.0
+    t_log_v_list_dict = 0.0
     t_step = 0.0
     t_complete_check = 0.0
 
-    timing = {}
+    timing = None
+    if profile_time:
+        timing = {}
 
     # Simulation loop
     for k in tqdm(range(N), desc="Simulating"):
@@ -209,14 +210,8 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
             # t_check_done += time.perf_counter() - t0
 
             if done:
-                # u_opt = jnp.zeros(agent.U_MAX.shape)
                 vd = 0.0
                 u_opt = nominal_controller(agent.pos, goals[agent.current_clf - 1], vd)
-                # solve_qp_cpu(agent.pos, goals[agent.current_clf - 1],
-                #                     0.0, jnp.zeros(agent.u_coeff_V.shape),
-                #                     0.0, jnp.zeros(u_coeff_h_stack.shape),
-                #                     agent.U_MAX,
-                #                     vd)
             else:
                 vd = None
                 # t0 = time.perf_counter()
@@ -262,19 +257,15 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
             sim_data[agent.id]["traj"].append(agent.pos)
             sim_data[agent.id]["u_list"].append(u_opt)
             sim_data[agent.id]["grad_V_list"].append(agent.grad_V)
-
-            for goal_id, func in agent.goal_dict.items():
-                sim_data[agent.id]["V_list_dict"][goal_id].append(func(agent.pos))
             # t_log_state += time.perf_counter() - t0
 
             # t0 = time.perf_counter()
-            
-            # if done:
-            #     agent.pos = agent.pos
-            # else:
-            #     agent.pos = agent.pos + agent.x_dot(u_opt)*dt
-            agent.pos = agent.pos + agent.x_dot(u_opt)*dt
+            for goal_id, func in agent.goal_dict.items():
+                sim_data[agent.id]["V_list_dict"][goal_id].append(func(agent.pos))
+            # t_log_v_list_dict += time.perf_counter() - t0
 
+            # t0 = time.perf_counter()
+            agent.pos = agent.step(u_opt, dt)
             # t_step += time.perf_counter() - t0
 
             current_agent_pos.append(agent.pos)
@@ -289,30 +280,32 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
             completion_iter = k
             break
 
-    # # --- print timing summary ---
-    # parts = [
-    #     ("check_done", t_check_done),
-    #     ("get_conflict_dict", t_get_conflict),
-    #     ("update_current_clf", t_update_clf),
-    #     ("cbf_arrays", t_cbf_arrays),
-    #     ("solve_qp_cpu", t_solve_qp),
-    #     ("log_cbf", t_log_cbf),
-    #     ("log_cos", t_log_cos),
-    #     ("log_state", t_log_state),
-    #     ("dynamics_step", t_step),
-    #     ("complete_check", t_complete_check),
-    # ]
-    # total = sum(v for _, v in parts) + 1e-12
+    # --- print timing summary ---
+    if profile_time:
 
-    # if profile_time:
-    #     for name, v in sorted(parts, key=lambda kv: kv[1], reverse=True):
-    #         print(f"{name:18s}: {v:9.3f} s  ({100.0 * v / total:5.1f}%)")
-    #     print(f"{'TOTAL':18s}: {total:9.3f} s")
+        parts = [
+            ("check_done", t_check_done),
+            ("get_conflict_dict", t_get_conflict),
+            ("update_current_clf", t_update_clf),
+            ("cbf_arrays", t_cbf_arrays),
+            ("solve_qp_cpu", t_solve_qp),
+            ("log_cbf", t_log_cbf),
+            ("log_cos", t_log_cos),
+            ("log_state", t_log_state),
+            ("log_v_list", t_log_v_list_dict),
+            ("dynamics_step", t_step),
+            ("complete_check", t_complete_check),
+        ]
+        total = sum(v for _, v in parts) + 1e-12
 
-    #     total = sum(timing.values()) + 1e-12
-    #     for k, v in sorted(timing.items(), key=lambda kv: kv[1], reverse=True):
-    #         print(f"{k:22s} {v:9.3f}s ({100*v/total:5.1f}%)")
-    #     print(f"{'TOTAL':22s} {total:9.3f}s")
+        for name, v in sorted(parts, key=lambda kv: kv[1], reverse=True):
+            print(f"{name:18s}: {v:9.3f} s  ({100.0 * v / total:5.1f}%)")
+        print(f"{'TOTAL':18s}: {total:9.3f} s")
+
+        total = sum(timing.values()) + 1e-12
+        for k, v in sorted(timing.items(), key=lambda kv: kv[1], reverse=True):
+            print(f"{k:22s} {v:9.3f}s ({100*v/total:5.1f}%)")
+        print(f"{'TOTAL':22s} {total:9.3f}s")
 
     # Combine logs for all agents
     for agent in agent_list:
@@ -333,8 +326,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
 
     return agent_list, sim_data, goals, logs, anim
 
-def batch(indices, case="cos_sim", no_cbf = False):
-    base_dir = os.path.join(os.getcwd(), "Test_Mixed_Dubins_Proportional_Controller")
+def batch(indices, base_dir, case="cos_sim", no_cbf = False):
     os.makedirs(base_dir, exist_ok=True)
 
     save = True
@@ -376,9 +368,11 @@ if __name__ == "__main__":
     indices = range(0, 1)
     # indices = [281, 282, 284, 286, 287, 289, 293, 294, 295, 299, 300, 302, 304, 305, 322, 324, 325, 328, 332, 334, 337, 338, 339, 341, 343, 346, 352, 359, 361, 362, 365, 366, 370, 371, 372, 375, 376, 378, 388, 389, 390, 391, 393, 396, 397, 399, 403, 404, 405, 408, 409, 411, 413, 416, 418, 419, 423, 424, 425, 428, 429, 432, 435, 439, 443, 447, 450, 452, 453, 454, 455, 457, 458, 464, 465, 469, 474, 479, 482, 483, 490, 492, 493]
     
+    base_dir = os.path.join(os.getcwd(), "Multi_Dubins_Ctrl_Jit_Step_0_5")
+
     if RUN_BATCH:
         for case in case_list:
             print(f"------ Case ------- {case}")
-            batch(indices, case=case, no_cbf=no_cbf) # no_switch, barrier, cos_sim, mixed
+            batch(indices, base_dir, case=case, no_cbf=no_cbf) # no_switch, barrier, cos_sim, mixed
     else:
         main(case = "cos_sim_best", save=False, no_cbf=no_cbf)

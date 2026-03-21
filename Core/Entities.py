@@ -2,6 +2,7 @@
 import jax.numpy as jnp
 from Core.Dynamics import *
 import functools
+from jax import jit
 
 def _get_cbf_arrays(cbf_dict, dynamics):
     
@@ -234,6 +235,14 @@ class Agent(Entity):
     def get_cbf_arrays(self):
 
         return get_cbf_arrays_cpu(self.cbf_dict, self.dynamics)
+    
+    @partial(jit, static_argnums=0)
+    def _step(self, pos, u, dt):
+        next_pos = pos + self.dynamics.x_dot(pos, u)*dt
+        return next_pos
+    
+    def step(self, u, dt):
+        return self._step(self.pos, u, dt)
 
 class Obstacle(Entity):
     pass
