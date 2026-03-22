@@ -295,6 +295,7 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
     fig1 = None
     fig2 = None
     fig3 = None
+    fig4 = None
 
     time = np.arange(end_iter+1) * dt
     trimmed_time = time[:len(data["V2"])]

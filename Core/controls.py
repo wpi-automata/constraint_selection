@@ -5,7 +5,7 @@ from jax import grad
 ### CLFs ###
 @jax.jit
 def vanilla_clf(state, goal):
-    return jnp.linalg.norm(state - goal) ** 2
+    return jnp.linalg.norm(state[:2] - goal[:2]) ** 2
 
 @jax.jit
 def vanilla_clf_dubins(state, goal):
