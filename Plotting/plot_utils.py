@@ -193,7 +193,77 @@ def plot_controls_multi(trimmed_time, V_list_dict, CBF_list_dict, goal_colors, a
 
     return fig
 
-def plot_gradients_D(grad_V_list, CBF_list_dict, cos_sim_dict, trimmed_time, goal_switches, goal_colors, agent_colors, agent = None):
+def plot_gradients_D(grad_V_list, grad_h_list, D_list, trimmed_time, goal_switches, goal_colors, agent = None):
+    
+    grad_V_array = np.array(grad_V_list)
+    D_array = np.array(D_list)  # scalar list → 1D array
+
+    # Create 3 vertically stacked plots
+    fig_gv, axs_gv = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
+    ax_gradh, ax_gradV, ax_D = axs_gv
+
+    grad_h_array = np.array(grad_h_list)
+
+    # # --- Plot ∇h(x) components ---
+    for i, (goal_id, start_idx) in enumerate(goal_switches):
+        color = goal_colors.get(goal_id, "gray")
+        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(trimmed_time) - 1
+        t_seg = trimmed_time[start_idx:end_idx + 1]
+        gradh_seg = grad_h_array[start_idx:end_idx + 1]
+        ax_gradh.plot(t_seg, gradh_seg[:, 0], color=color, label=f"∂h/∂x" if i == 0 else "")
+        if gradh_seg.shape[1] > 1:
+            ax_gradh.plot(t_seg, gradh_seg[:, 1], color=color, linestyle="--", label=f"∂h/∂y" if i == 0 else "")
+
+    ax_gradh.set_title("Gradient of h over time")
+    ax_gradh.set_ylabel("∇h components")
+    ax_gradh.grid(True)
+    ax_gradh.legend(loc="best")
+
+    seen = set()
+    # --- Plot ∇V(x) components ---
+    for i, (goal_id, start_idx) in enumerate(goal_switches):
+        color = goal_colors.get(goal_id, "gray")
+        end_idx = goal_switches[i + 1][1] if i + 1 < len(goal_switches) else len(trimmed_time) - 1
+        t_seg = trimmed_time[start_idx:end_idx + 1]
+        grad_seg = grad_V_array[start_idx:end_idx + 1]
+        
+        # Only add label once per CLF
+        label1 = f"∂V/∂x (CLF {goal_id})" if goal_id not in seen else None
+        label2 = f"∂V/∂y (CLF {goal_id})" if goal_id not in seen else None
+        seen.add(goal_id)
+
+        ax_gradV.plot(t_seg, grad_seg[:, 0], color=color, label=label1)
+        ax_gradV.plot(t_seg, grad_seg[:, 1], color=color, linestyle="--", label=label2)
+
+    ax_gradV.set_title("Gradient of V over time")
+    ax_gradV.set_ylabel("∇V components")
+    ax_gradV.grid(True)
+    ax_gradV.legend(loc="best")
+
+    # --- Plot D_list (scalar) ---
+    n_clfs = D_array.shape[1] if D_array.ndim > 1 else 1
+
+    clf_ids = list(goal_colors.keys())
+    clf_colors = [goal_colors[cid] for cid in clf_ids[:n_clfs]]
+
+    for j in range(n_clfs):
+        color = clf_colors[j % len(clf_colors)]
+        ax_D.plot(trimmed_time, D_array[:, j], color=color, linewidth=1.8, label=f"D({j+1})")
+
+    ax_D.set_title("Cos similarity angle per CLF over time")
+    ax_D.set_xlabel("Time (s)")
+    ax_D.set_ylabel("θ (rad)")
+    ax_D.grid(True)
+    ax_D.legend(loc="best")
+
+    if agent is None:
+        fig_gv.suptitle("∇h(x), ∇V(x), and cos sim")
+    else:
+        fig_gv.suptitle(f"∇h(x), ∇V(x), and cos sim (Agent {agent.id})")
+
+    return fig_gv
+
+def plot_gradients_D_multi(grad_V_list, CBF_list_dict, cos_sim_dict, trimmed_time, goal_switches, goal_colors, agent_colors, agent = None):
     
     grad_V_array = np.array(grad_V_list)
 
@@ -358,7 +428,7 @@ def generate_multi_agent_plots(agent_list, sim_data, goals, save=False, output_d
 
         figs[agent.id] = {}
         figs[agent.id]["controls"] = plot_controls_multi(trimmed_time, sim_data[agent.id]["V_list_dict"], sim_data[agent.id]["CBF_data_dict"], goal_colors, agent_colors, u_list, agent)
-        # figs[agent.id]["gradients_d"] = plot_gradients_D(grad_V_list, sim_data[agent.id]["CBF_data_dict"], sim_data[agent.id]["cos_sim_dict"], trimmed_time, goal_switches_list, goal_colors, agent_colors, agent)
+        # figs[agent.id]["gradients_d"] = plot_gradients_D_multi(grad_V_list, sim_data[agent.id]["CBF_data_dict"], sim_data[agent.id]["cos_sim_dict"], trimmed_time, goal_switches_list, goal_colors, agent_colors, agent)
     
     if save:
 

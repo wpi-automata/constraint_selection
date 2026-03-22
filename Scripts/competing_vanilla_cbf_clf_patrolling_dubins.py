@@ -44,7 +44,7 @@ def sim(sim_params, case):
         sim_params["nominal_controller"]
     )
 
-    OBS_U_MAX = jnp.array([[0.01, 0.0],[0.0, 5.0]])@U_MAX
+    OBS_U_MAX = jnp.array([[0.5, 0.0],[0.0, 5.0]])@U_MAX
 
     gauss_scale_factor = 20
 
@@ -76,6 +76,11 @@ def sim(sim_params, case):
 
     fixed_goal_clf1 = partial(clf, goal=goal1)
     fixed_goal_clf2 = partial(clf, goal=goal2)
+
+    obs_goal1 = goal1 # goal1-np.array([0.0, 1.0])
+    obs_goal2 = goal2 # goal2-np.array([0.0, 1.0])
+    fixed_goal_obs_clf1 = partial(clf, goal=obs_goal1)
+    fixed_goal_obs_clf2 = partial(clf, goal=obs_goal2)
 
     def get_function_values(x, obstacle, clf_1, clf_2):
 
@@ -154,7 +159,7 @@ def sim(sim_params, case):
     # -------------------------------------------------- Initial obs setup -----------------------------------------------------------
 
     # Use the same function to get CLF values for obstacle
-    obs_V1, obs_Lg_Lf_V1, obs_rhs_V1, obs_V2, obs_Lg_Lf_V2, obs_rhs_V2, _, _, _, _, _, _ = get_function_values(obs_pos, np.zeros(obs_pos.shape), fixed_goal_clf1, fixed_goal_clf2)
+    obs_V1, obs_Lg_Lf_V1, obs_rhs_V1, obs_V2, obs_Lg_Lf_V2, obs_rhs_V2, _, _, _, _, _, _ = get_function_values(obs_pos, np.zeros(obs_pos.shape), fixed_goal_obs_clf1, fixed_goal_obs_clf2)
 
     obs_reached_goal = [False, False]
 
@@ -169,7 +174,7 @@ def sim(sim_params, case):
         obs_L_f_V = np.nan # obs_L_f_V2
         obs_L_g_V = np.nan # obs_L_g_V2
 
-        obs_goal = goal2
+        obs_goal = obs_goal2
         obs_Lg_Lf_V = obs_Lg_Lf_V2
         obs_rhs_V = obs_rhs_V2
     else:
@@ -178,7 +183,7 @@ def sim(sim_params, case):
         obs_L_f_V = np.nan # obs_L_f_V1
         obs_L_g_V = np.nan # obs_L_g_V1
 
-        obs_goal = goal1
+        obs_goal = obs_goal1
         obs_Lg_Lf_V = obs_Lg_Lf_V1
         obs_rhs_V = obs_rhs_V1
 
@@ -238,17 +243,17 @@ def sim(sim_params, case):
             obs_L_f_V = np.nan #  obs_L_f_V1
             obs_L_g_V = np.nan #  obs_L_g_V1
 
-            obs_goal = goal1
+            obs_goal = obs_goal1
             obs_Lg_Lf_V1 = obs_Lg_Lf_V1
             obs_rhs_V = obs_rhs_V1
 
-        obs_V1, obs_Lg_Lf_V1, obs_rhs_V1, obs_V2, obs_Lg_Lf_V2, obs_rhs_V2, _, _, _, _, _, _ = get_function_values(obs_pos, np.zeros(obs_pos.shape), fixed_goal_clf1, fixed_goal_clf2)
+        obs_V1, obs_Lg_Lf_V1, obs_rhs_V1, obs_V2, obs_Lg_Lf_V2, obs_rhs_V2, _, _, _, _, _, _ = get_function_values(obs_pos, np.zeros(obs_pos.shape), fixed_goal_obs_clf1, fixed_goal_obs_clf2)
 
-        if not obs_reached_goal[0] and np.linalg.norm(obs_pos[:2] - goal1) <= goal_completion_threshold:
+        if not obs_reached_goal[0] and np.linalg.norm(obs_pos[:2] - obs_goal1) <= goal_completion_threshold/10:
             obs_reached_goal[0] = True
             obs_reached_goal[1] = False
 
-        if not obs_reached_goal[1] and np.linalg.norm(obs_pos[:2] - goal2) <= goal_completion_threshold:
+        if not obs_reached_goal[1] and np.linalg.norm(obs_pos[:2] - obs_goal2) <= goal_completion_threshold/10:
             obs_reached_goal[1] = True
             obs_reached_goal[0] = False
 
@@ -263,7 +268,7 @@ def sim(sim_params, case):
             obs_L_f_V = np.nan # obs_L_f_V1
             obs_L_g_V = np.nan #  obs_L_g_V1
 
-            obs_goal = goal1
+            obs_goal = obs_goal1
             obs_Lg_Lf_V1 = obs_Lg_Lf_V1
             obs_rhs_V = obs_rhs_V1
 
@@ -272,7 +277,7 @@ def sim(sim_params, case):
             obs_L_f_V = np.nan #  obs_L_f_V2
             obs_L_g_V = np.nan #  obs_L_g_V2
 
-            obs_goal = goal2
+            obs_goal = obs_goal2
             obs_Lg_Lf_V1 = obs_Lg_Lf_V2
             obs_rhs_V = obs_rhs_V2
 
@@ -287,7 +292,7 @@ def sim(sim_params, case):
 
         # ----------- Update Agent ------------
 
-        V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1_x, grad_V2_x, grad_h_x, h, Lg_Lf_h, rhs_h = get_function_values(x_true, obs_pos, fixed_goal_clf1, fixed_goal_clf2)
+        V1, Lg_Lf_V1, rhs_V1, V2, Lg_Lf_V2, rhs_V2, grad_V1, grad_V2, grad_h_x, h, Lg_Lf_h, rhs_h = get_function_values(x_true, obs_pos, fixed_goal_clf1, fixed_goal_clf2)
 
 
         clf_values[0] = V1
@@ -438,16 +443,16 @@ def main(case, output_dir = None, save=False):
     sim_params = fixed_sim_params()
     exp_data, logs, anim = sim(sim_params, case)
     animate(anim, f"patrolling_traj_{case}", save, output_dir)   
-    generate_plots(exp_data, save, output_dir, plot=['traj'])
+    generate_plots(exp_data, save, output_dir, plot=['traj', 'gradients_D'])
     sim_info(sim_params, logs, save, output_dir) 
 
 if __name__ == "__main__":
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
 
-    case = "cos_sim"
+    case = "no_switch"
     output_dir = os.path.join(script_dir, "Patrolling_Results", case)
 
     os.makedirs(output_dir, exist_ok=True)
         
-    main(case, output_dir, save=True)
+    main(case, output_dir, save=False)

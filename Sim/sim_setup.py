@@ -421,10 +421,10 @@ def fixed_multi_sim_params():
 def fixed_sim_params():
     dt = 0.1
     N = 2000
-    clf_slack_penalty = 1e3
+    clf_slack_penalty = 10
     safe_radius = 0.5 # 0.1
     clf_gain = 1.0
-    cbf_gain = 1e4 #2.5
+    cbf_gain = 10 #2.5
     U_MAX = jnp.array([5.0, 5.0])
     
     dynamics = DubinsMultCtrlDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
@@ -433,15 +433,15 @@ def fixed_sim_params():
     var_dim = m + 1
 
     # --- Thresholds ---
-    min_dwell_time_threshold = 4.0
-    last_switch_time = 0.0
+    min_dwell_time_threshold = 4
+    last_switch_time = -min_dwell_time_threshold
     cbf_threshold = 5.0
     clf_completion_threshold = 0.05
     similarity_angle_threshold = 0.1
-    goal_completion_threshold = 0.1*3
+    goal_completion_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-6.0, -10.0, 0.5, np.pi/2])
+    x_true = np.array([-6.0, -6.0, 0.5, np.pi/2])
     goal1 = np.array([-6.0, -1.0])
     goal2 = np.array([-0.15,  -1.0])
     obstacle = np.array([-3.0, -1.0, 0.5, np.pi])
