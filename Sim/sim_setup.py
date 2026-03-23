@@ -418,6 +418,65 @@ def fixed_multi_sim_params():
 
     return sim_params
 
+def two_agent_dubins_sim_params():
+    dt = 0.1
+    N = 200
+    clf_slack_penalty = 10
+    safe_radius = 0.5 # 0.1
+    clf_gain = 1.0
+    cbf_gain = 10 #2.5
+    U_MAX = jnp.array([5.0, 5.0])
+    
+    dynamics = DubinsMultCtrlDynamics() # DubinsMultCtrlDynamics() # SimpleDynamics()
+
+    m = dynamics.g(np.zeros(dynamics.state_dim)).shape[1]
+    var_dim = m + 1
+
+    # --- Thresholds ---
+    min_dwell_time_threshold = 4
+    last_switch_time = -min_dwell_time_threshold
+    cbf_threshold = 5.0
+    clf_completion_threshold = 0.05
+    similarity_angle_threshold = 0.1
+    goal_completion_threshold = 0.1
+
+    # --- Initial and environment states ---
+    x_true = np.array([-1.0, 0.0, 0.5, np.pi/2])
+    goal1 = np.array([-1.0, 2.0])
+    goal2 = np.array([0.0,  2.0])
+    obstacle = np.array([-0.5, 0.5, 0.5, 0.75*np.pi])
+    u_opt = np.zeros(m)
+
+    nominal_controller = unicycle_proportional_controller
+
+    # --- Wrap everything ---
+    sim_params = {
+        "dt": dt,
+        "N": N,
+        "clf_slack_penalty": clf_slack_penalty,
+        "safe_radius": safe_radius,
+        "clf_gain": clf_gain,
+        "cbf_gain": cbf_gain,
+        "U_MAX": U_MAX,
+        "m": m,
+        "var_dim": var_dim,
+        "dynamics": dynamics,
+        "min_dwell_time_threshold": min_dwell_time_threshold,
+        "last_switch_time": last_switch_time,
+        "cbf_threshold": cbf_threshold,
+        "clf_completion_threshold": clf_completion_threshold,
+        "goal_completion_threshold": goal_completion_threshold,
+        "similarity_angle_threshold": similarity_angle_threshold,
+        "x_true": x_true,
+        "u_opt": u_opt,
+        "goal1": goal1,
+        "goal2": goal2,
+        "obstacle": obstacle,
+        "nominal_controller": nominal_controller,
+    }
+
+    return sim_params
+
 def fixed_sim_params():
     dt = 0.1
     N = 2000
