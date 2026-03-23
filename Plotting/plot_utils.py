@@ -6,12 +6,15 @@ from typing import List, Dict, Any, Optional
 from pprint import pprint
 
 from matplotlib.animation import FuncAnimation, FFMpegWriter
-from matplotlib.widgets import Button
+from matplotlib.widgets import Button, Slider
 
 from matplotlib.collections import PathCollection
 from matplotlib.lines import Line2D
 
 from tqdm import tqdm
+
+import tkinter as tk
+from tkinter import filedialog
 
 @dataclass
 class ExperimentData:
@@ -511,6 +514,7 @@ def animate_patrol(
     goal2,
     goal_switches,
     safe_radius,
+    case,
     goal_colors=None,
     interval_ms=30,
     trail=True,
@@ -528,7 +532,6 @@ def animate_patrol(
     goal1 = np.asarray(goal1).reshape(-1)[:2]
     goal2 = np.asarray(goal2).reshape(-1)[:2]
 
-    # goal id per timestep from goal_switches
     goal_id_per_t = np.zeros(T, dtype=int)
     for i, (gid, start) in enumerate(goal_switches):
         start = int(start)
@@ -536,10 +539,9 @@ def animate_patrol(
         goal_id_per_t[start:min(end, T)] = int(gid)
     goal_id_per_t[goal_id_per_t == 0] = 1
 
-    # --- Figure/Axes (leave space at bottom for buttons) ---
     fig, ax = plt.subplots(figsize=figsize)
+    fig.subplots_adjust(bottom=0.22)
 
-    # Static goals (your style)
     goals = [goal1, goal2]
     plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
     colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
@@ -552,102 +554,142 @@ def animate_patrol(
         ax.text(gx, gy, str(i), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")
 
-    # Animated artists
-    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"), label="traj (Goal 1)")
+    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"),  label="traj (Goal 1)")
     scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="traj (Goal 2)")
-    x_dot, = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="x (current)")
+    x_dot,  = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="x (current)")
 
     obs_circle = plt.Circle((O[0, 0], O[0, 1]), safe_radius, color="r", fill=False, linestyle="--")
     ax.add_patch(obs_circle)
     obs_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="obstacle (current)")
 
-    # Limits / styling
     all_xy = np.vstack([X, O, goal1[None, :], goal2[None, :]])
-    xmin, ymin = np.min(all_xy, axis=0) - (safe_radius)
-    xmax, ymax = np.max(all_xy, axis=0) + (safe_radius)
+    xmin, ymin = np.min(all_xy, axis=0) - safe_radius
+    xmax, ymax = np.max(all_xy, axis=0) + safe_radius
     ax.set_xlim(xmin, xmax)
     ax.set_ylim(ymin, ymax)
     ax.set_aspect("equal", adjustable="box")
     ax.grid(True)
-    ax.legend(
-        loc="lower right",
-        # bbox_to_anchor=(1.02, 0.5),
-        borderaxespad=0.0,
+    ax.legend(loc="lower right", borderaxespad=0.0)
+
+    iter_text = ax.text(
+        0.02, 0.97, "sim_iteration: 0",
+        transform=ax.transAxes, fontsize=10, verticalalignment="top",
+        bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.7, edgecolor="gray"),
     )
 
-    # --- Animation state ---
-    state = {"t": 0, "playing": True}
+    state = {"t": 0, "playing": True, "_slider_updating": False}
+
+    def draw_frame(t):
+        idx = np.arange(t + 1) if trail else np.array([t])
+
+        g1_idx = idx[goal_id_per_t[idx] == 1]
+        g2_idx = idx[goal_id_per_t[idx] == 2]
+
+        scat_g1.set_offsets(X[g1_idx] if len(g1_idx) else np.empty((0, 2)))
+        scat_g2.set_offsets(X[g2_idx] if len(g2_idx) else np.empty((0, 2)))
+
+        x_dot.set_data([X[t, 0]], [X[t, 1]])
+        obs_dot.set_data([O[t, 0]], [O[t, 1]])
+        obs_circle.center = (O[t, 0], O[t, 1])
+        iter_text.set_text(f"sim_iteration: {t}")
+
+        state["_slider_updating"] = True
+        slider.set_val(t)
+        state["_slider_updating"] = False
+
+        return scat_g1, scat_g2, x_dot, obs_dot, obs_circle, iter_text
 
     def init():
+        state["t"] = 0
         scat_g1.set_offsets(np.empty((0, 2)))
         scat_g2.set_offsets(np.empty((0, 2)))
         x_dot.set_data([], [])
         obs_dot.set_data([], [])
         obs_circle.center = (O[0, 0], O[0, 1])
-        state["t"] = 0
-        return scat_g1, scat_g2, x_dot, obs_dot, obs_circle
-
-    def draw_frame(t):
-        if trail:
-            idx = np.arange(t + 1)
-        else:
-            idx = np.array([t])
-
-        g1_idx = idx[goal_id_per_t[idx] == 1]
-        g2_idx = idx[goal_id_per_t[idx] == 2]
-
-        if len(g1_idx):
-            scat_g1.set_offsets(X[g1_idx])
-        else:
-            scat_g1.set_offsets(np.empty((0, 2)))
-
-        if len(g2_idx):
-            scat_g2.set_offsets(X[g2_idx])
-        else:
-            scat_g2.set_offsets(np.empty((0, 2)))
-
-        x_dot.set_data([X[t, 0]], [X[t, 1]])
-        obs_dot.set_data([O[t, 0]], [O[t, 1]])
-        obs_circle.center = (O[t, 0], O[t, 1])
-        return scat_g1, scat_g2, x_dot, obs_dot, obs_circle
+        iter_text.set_text("sim_iteration: 0")
+        return scat_g1, scat_g2, x_dot, obs_dot, obs_circle, iter_text
 
     def update(_):
-        # "t == -1" means: draw frame 0 next (used by Replay)
         if state["playing"]:
-            if state["t"] < 0:
-                state["t"] = 0
+            if state["t"] < T - 1:
+                state["t"] += 1
             else:
-                state["t"] = min(state["t"] + 1, T - 1)
+                state["playing"] = False
+                btn_play.label.set_text("Play")
         return draw_frame(state["t"])
 
-    anim = FuncAnimation(fig, update, init_func=init, save_count = len(traj_array), interval=interval_ms)
+    anim = FuncAnimation(fig, update, init_func=init, frames=None,
+                         save_count=T, interval=interval_ms, repeat=True)
+
+    # --- Seek bar ---
+    ax_slider = fig.add_axes([0.10, 0.03, 0.82, 0.03])
+    slider = Slider(ax_slider, "", 0, T - 1, valinit=0, valstep=1, color="steelblue")
+    slider.valtext.set_visible(False)
+
+    def on_slider_changed(val):
+        if state["_slider_updating"]:
+            return
+        state["t"] = int(slider.val)
+        state["playing"] = False
+        btn_play.label.set_text("Play")
+        draw_frame(state["t"])
+        fig.canvas.draw_idle()
+
+    slider.on_changed(on_slider_changed)
 
     # --- Buttons ---
-    ax_play = fig.add_axes([0.35, 0.05, 0.12, 0.07])  # [left, bottom, width, height]
-    ax_replay = fig.add_axes([0.55, 0.05, 0.12, 0.07])
+    ax_play  = fig.add_axes([0.10, 0.08, 0.12, 0.05])
+    ax_reset = fig.add_axes([0.26, 0.08, 0.12, 0.05])
+    ax_save  = fig.add_axes([0.42, 0.08, 0.16, 0.05])
 
-    btn_play = Button(ax_play, "Pause")
-    btn_replay = Button(ax_replay, "Replay")
+    btn_play  = Button(ax_play,  "Pause")
+    btn_replay = Button(ax_reset, "Replay")
+    btn_save  = Button(ax_save,  "Save Frame")
 
     def on_play(_event):
+        if not state["playing"] and state["t"] >= T - 1:
+            state["t"] = 0
         state["playing"] = not state["playing"]
         btn_play.label.set_text("Pause" if state["playing"] else "Play")
         fig.canvas.draw_idle()
 
     def on_replay(_event):
-        state["t"] = -1          # so next update draws frame 0 (not frame 1)
+        state["t"] = 0
         state["playing"] = True
         btn_play.label.set_text("Pause")
 
-        print("Replay clicked")
-
-        # draw immediately so you see it reset right away
         draw_frame(0)
         fig.canvas.draw_idle()
-        btn_replay.label.set_text("Replay")
+        btn_replay.label.set_text("Replay") # This "activates" the button
+
+    def on_save(_event):
+        state["playing"] = False
+        btn_play.label.set_text("Play")
+
+        btn_save.label.set_text("Save Frame") # This "activates" the button
+
+        root = tk.Tk()
+        root.withdraw()
+        path = filedialog.asksaveasfilename(
+            defaultextension=".png",
+            filetypes=[("PNG", "*.png"), ("PDF", "*.pdf"), ("SVG", "*.svg")],
+            initialfile=f"patrolling_{case}_frame_{state['t']}.png",
+            initialdir=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        )
+        root.destroy()
+
+        if path:
+            for widget_ax in [ax_slider, ax_play, ax_reset, ax_save]:
+                widget_ax.set_visible(False)
+            fig.savefig(path, dpi=150, bbox_inches="tight")
+            for widget_ax in [ax_slider, ax_play, ax_reset, ax_save]:
+                widget_ax.set_visible(True)
+            fig.canvas.draw_idle()
+            print(f"Saved frame {state['t']} → {path}")
 
     btn_play.on_clicked(on_play)
     btn_replay.on_clicked(on_replay)
+    btn_save.on_clicked(on_save)
 
     return fig, ax, anim
 
@@ -658,6 +700,7 @@ def animate_competing_agents(
     goal2,
     goal_switches,
     safe_radius,
+    case,
     goal_colors=None,
     interval_ms=30,
     trail=True,
@@ -675,7 +718,6 @@ def animate_competing_agents(
     goal1 = np.asarray(goal1).reshape(-1)[:2]
     goal2 = np.asarray(goal2).reshape(-1)[:2]
 
-    # goal id per timestep from goal_switches
     goal_id_per_t = np.zeros(T, dtype=int)
     for i, (gid, start) in enumerate(goal_switches):
         start = int(start)
@@ -683,10 +725,9 @@ def animate_competing_agents(
         goal_id_per_t[start:min(end, T)] = int(gid)
     goal_id_per_t[goal_id_per_t == 0] = 1
 
-    # --- Figure/Axes (leave space at bottom for buttons) ---
     fig, ax = plt.subplots(figsize=figsize)
+    fig.subplots_adjust(bottom=0.18)
 
-    # Static goals (your style)
     goals = [goal1, goal2]
     plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
     colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
@@ -699,72 +740,65 @@ def animate_competing_agents(
         ax.text(gx, gy, str(i), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")
 
-    # Animated artists (agent 1: split by goal id)
-    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"), label="agent1 (Goal 1)")
+    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"),  label="agent1 (Goal 1)")
     scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="agent1 (Goal 2)")
-    a1_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="black", label="agent1 (current)")
-    a1_circle = plt.Circle((0, 0), safe_radius/2, color="black", fill=False, linestyle="--")
+    a1_dot,  = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="black", label="agent1 (current)")
+    a1_circle = plt.Circle((0, 0), safe_radius / 2, color="black", fill=False, linestyle="--")
     ax.add_patch(a1_circle)
 
-    # Agent 2 (single trajectory + current dot + safety circle)
-    scat_a2 = ax.scatter([], [], s=12, color="orange", alpha=0.35, label="agent2 (trail)")
-    a2_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="agent2 (current)")
-    a2_circle = plt.Circle((0, 0), safe_radius/2, color="r", fill=False, linestyle="--")
+    scat_a2  = ax.scatter([], [], s=12, color="orange", alpha=0.35, label="agent2 (trail)")
+    a2_dot,  = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="agent2 (current)")
+    a2_circle = plt.Circle((0, 0), safe_radius / 2, color="r", fill=False, linestyle="--")
     ax.add_patch(a2_circle)
 
-    # Limits / styling
     all_xy = np.vstack([X1, X2, goal1[None, :], goal2[None, :]])
-    xmin, ymin = np.min(all_xy - safe_radius*2, axis=0)
-    xmax, ymax = np.max(all_xy + safe_radius*2, axis=0)
+    xmin, ymin = np.min(all_xy - safe_radius * 2, axis=0)
+    xmax, ymax = np.max(all_xy + safe_radius * 2, axis=0)
     ax.set_xlim(xmin, xmax)
     ax.set_ylim(ymin, ymax)
     ax.set_aspect("equal", adjustable="box")
     ax.grid(True)
-    ax.set_aspect('equal')
-    ax.legend(
-        loc="lower right",
-        borderaxespad=0.0,
+    ax.legend(loc="lower right", borderaxespad=0.0)
+
+    iter_text = ax.text(
+        0.02, 0.97, "sim_iteration: 0",
+        transform=ax.transAxes, fontsize=10, verticalalignment="top",
+        bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.7, edgecolor="gray"),
     )
 
-    # --- Animation state ---
-    state = {"t": 0, "playing": True}
-
-    def init():
-        scat_g1.set_offsets(np.empty((0, 2)))
-        scat_g2.set_offsets(np.empty((0, 2)))
-        scat_a2.set_offsets(np.empty((0, 2)))
-        a1_dot.set_data([], [])
-        a2_dot.set_data([], [])
-        state["t"] = 0
-        return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot
+    state = {"t": 0, "playing": True, "_slider_updating": False}
 
     def draw_frame(t):
-        if trail:
-            idx = np.arange(t + 1)
-        else:
-            idx = np.array([t])
+        idx = np.arange(t + 1) if trail else np.array([t])
 
         g1_idx = idx[goal_id_per_t[idx] == 1]
         g2_idx = idx[goal_id_per_t[idx] == 2]
 
-        if len(g1_idx):
-            scat_g1.set_offsets(X1[g1_idx])
-        else:
-            scat_g1.set_offsets(np.empty((0, 2)))
-
-        if len(g2_idx):
-            scat_g2.set_offsets(X1[g2_idx])
-        else:
-            scat_g2.set_offsets(np.empty((0, 2)))
-
-        # agent2 trail (always shown, not split by goal)
-        scat_a2.set_offsets(X2[idx] if len(idx) else np.empty((0, 2)))
+        scat_g1.set_offsets(X1[g1_idx] if len(g1_idx) else np.empty((0, 2)))
+        scat_g2.set_offsets(X1[g2_idx] if len(g2_idx) else np.empty((0, 2)))
+        scat_a2.set_offsets(X2[idx]    if len(idx)    else np.empty((0, 2)))
 
         a1_dot.set_data([X1[t, 0]], [X1[t, 1]])
         a1_circle.center = (X1[t, 0], X1[t, 1])
         a2_dot.set_data([X2[t, 0]], [X2[t, 1]])
         a2_circle.center = (X2[t, 0], X2[t, 1])
-        return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot, a1_circle, a2_circle
+        iter_text.set_text(f"sim_iteration: {t}")
+
+        state["_slider_updating"] = True
+        slider.set_val(t)
+        state["_slider_updating"] = False
+
+        return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot, a1_circle, a2_circle, iter_text
+
+    def init():
+        state["t"] = 0
+        scat_g1.set_offsets(np.empty((0, 2)))
+        scat_g2.set_offsets(np.empty((0, 2)))
+        scat_a2.set_offsets(np.empty((0, 2)))
+        a1_dot.set_data([], [])
+        a2_dot.set_data([], [])
+        iter_text.set_text("sim_iteration: 0")
+        return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot, iter_text
 
     def update(_):
         # "t == -1" means: draw frame 0 next (used by Replay)
@@ -773,36 +807,83 @@ def animate_competing_agents(
                 state["t"] = 0
             else:
                 state["t"] = min(state["t"] + 1, T - 1)
+
         return draw_frame(state["t"])
 
-    anim = FuncAnimation(fig, update, init_func=init, save_count=len(x_traj), interval=interval_ms)
+    anim = FuncAnimation(fig, update, init_func=init, frames=None,
+                         save_count=T, interval=interval_ms, repeat=True)
+
+    # --- Seek bar ---
+    ax_slider = fig.add_axes([0.12, 0.06, 0.76, 0.03])
+    slider = Slider(ax_slider, "", 0, T - 1, valinit=0, valstep=1, color="steelblue")
+    slider.valtext.set_visible(False)
+
+    def on_slider_changed(val):
+        if state["_slider_updating"]:
+            return
+        state["t"] = int(slider.val)
+        state["playing"] = False
+        btn_play.label.set_text("Play")
+        draw_frame(state["t"])
+        fig.canvas.draw_idle()
+
+    slider.on_changed(on_slider_changed)
 
     # --- Buttons ---
-    ax_play = fig.add_axes([0.35, 0.0, 0.12, 0.07])  # [left, bottom, width, height]
-    ax_replay = fig.add_axes([0.55, 0.0, 0.12, 0.07])
+    ax_play  = fig.add_axes([0.12, 0.01, 0.10, 0.04])
+    ax_reset = fig.add_axes([0.24, 0.01, 0.10, 0.04])
+    ax_save  = fig.add_axes([0.38, 0.01, 0.14, 0.04])
 
-    btn_play = Button(ax_play, "Pause")
-    btn_replay = Button(ax_replay, "Replay")
+    btn_play  = Button(ax_play,  "Pause")
+    btn_replay = Button(ax_reset, "Replay")
+    btn_save  = Button(ax_save,  "Save Frame")
 
     def on_play(_event):
+        if not state["playing"] and state["t"] >= T - 1:
+            state["t"] = 0
         state["playing"] = not state["playing"]
         btn_play.label.set_text("Pause" if state["playing"] else "Play")
         fig.canvas.draw_idle()
 
-    def on_replay(_event):
-        state["t"] = -1          # so next update draws frame 0 (not frame 1)
+    def on_reset(_event):
+        state["t"] = 0
         state["playing"] = True
         btn_play.label.set_text("Pause")
 
-        print("Replay clicked")
-
-        # draw immediately so you see it reset right away
         draw_frame(0)
         fig.canvas.draw_idle()
-        btn_replay.label.set_text("Replay")
+        btn_replay.label.set_text("Replay") # This "activates" the button
+
+    def on_save(_event):
+        state["playing"] = False
+        btn_play.label.set_text("Play")
+
+        btn_save.label.set_text("Save Frame")  # This "activates" the button
+
+        fig.canvas.draw_idle()
+
+        root = tk.Tk()
+        root.withdraw()
+        path = filedialog.asksaveasfilename(
+            defaultextension=".png",
+            filetypes=[("PNG", "*.png"), ("PDF", "*.pdf"), ("SVG", "*.svg")],
+            initialfile=f"competing_agents_{case}_frame_{state['t']}.png",
+            initialdir=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        )
+        root.destroy()
+
+        if path:
+            for widget_ax in [ax_slider, ax_play, ax_reset, ax_save]:
+                widget_ax.set_visible(False)
+            fig.savefig(path, dpi=150, bbox_inches="tight")
+            for widget_ax in [ax_slider, ax_play, ax_reset, ax_save]:
+                widget_ax.set_visible(True)
+            fig.canvas.draw_idle()
+            print(f"Saved frame {state['t']} → {path}")
 
     btn_play.on_clicked(on_play)
-    btn_replay.on_clicked(on_replay)
+    btn_replay.on_clicked(on_reset)
+    btn_save.on_clicked(on_save)
 
     return fig, ax, anim
 

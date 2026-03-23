@@ -420,7 +420,7 @@ def sim(sim_params, case):
         key=lambda x: x[1]  # sort by k
     )
 
-    _, _, anim = animate_patrol(x_traj, obs_traj, goal1, goal2, goal_switches_list, safe_radius)
+    _, _, anim = animate_patrol(x_traj, obs_traj, goal1, goal2, goal_switches_list, safe_radius, case)
 
     exp_data = ExperimentData(
         state_traj=np.array(x_traj),
@@ -440,7 +440,7 @@ def sim(sim_params, case):
     return exp_data, logs, anim
 
 def main(case, output_dir = None, save=False):
-    sim_params = fixed_sim_params()
+    sim_params = patrolling_dubins_sim_params()
     exp_data, logs, anim = sim(sim_params, case)
     animate(anim, f"patrolling_traj_{case}", save, output_dir)   
     generate_plots(exp_data, save, output_dir, plot=['traj', 'gradients_D'])
@@ -451,7 +451,7 @@ if __name__ == "__main__":
     script_dir = os.path.dirname(os.path.abspath(__file__))
 
     case = "no_switch"
-    output_dir = os.path.join(script_dir, "Patrolling_Results", case)
+    output_dir = os.path.join(script_dir, "Patrolling_Results_fixed_frame", case)
 
     os.makedirs(output_dir, exist_ok=True)
         

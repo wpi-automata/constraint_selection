@@ -416,7 +416,7 @@ def sim(sim_params, case):
         key=lambda x: x[1]  # sort by k
     )
 
-    _, _, anim = animate_competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list, safe_radius)
+    _, _, anim = animate_competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list, safe_radius, case)
 
     exp_data = ExperimentData(
         state_traj=np.array(x_traj),
@@ -446,8 +446,8 @@ if __name__ == "__main__":
         script_dir = os.path.dirname(os.path.abspath(__file__))
 
         case = "cos_sim"
-        output_dir = os.path.join(script_dir, "2_Agents_Results", case)
+        output_dir = os.path.join(script_dir, "2_Agents_Results_fixed_frames", case)
 
         os.makedirs(output_dir, exist_ok=True)
 
-        main(case, output_dir = output_dir, save=True)
+        main(case, output_dir = output_dir, save=False)

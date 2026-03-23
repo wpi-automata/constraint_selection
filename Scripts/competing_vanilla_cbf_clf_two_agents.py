@@ -397,7 +397,7 @@ def sim(sim_params, case):
         key=lambda x: x[1]  # sort by k
     )
 
-    _, _, anim = animate_competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list, safe_radius)
+    _, _, anim = animate_competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list, safe_radius, case)
 
     exp_data = ExperimentData(
         x_traj=np.array(x_traj),
