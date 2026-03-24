@@ -519,6 +519,7 @@ def animate_patrol(
     goal_colors=None,
     interval_ms=30,
     trail=True,
+    trail_length=80,   # how many past points to show
     figsize=(7, 7),
 ):
     if goal_colors is None:
@@ -555,6 +556,7 @@ def animate_patrol(
         ax.text(gx, gy, str(i), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")
 
+    # Use scatter with dummy data; we'll update offsets + alpha each frame
     scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"),  label="Goal 1")
     scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="Goal 2")
     x_dot,  = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="Agent")
@@ -582,14 +584,47 @@ def animate_patrol(
 
     state = {"t": 0, "playing": True, "_slider_updating": False}
 
+    def _make_alphas(idx):
+        """Return a float array of alphas, newest point = 1.0, fading back over trail_length steps."""
+        n = len(idx)
+        if n == 0:
+            return np.array([])
+        if not trail:
+            return np.ones(n)
+        # positions within the visible window; the last entry is the most recent
+        ages = np.arange(n)           # 0 = oldest shown, n-1 = newest
+        alphas = (ages / max(n - 1, 1)) ** 1.5   # non-linear fade; tweak exponent to taste
+        alphas = np.clip(alphas, 0.05, 1.0)       # floor so oldest points don't vanish entirely
+        return alphas
+
+    def _update_scatter(scat, pts, alphas, base_color):
+        """Push new offsets and per-point RGBA colours into a PathCollection."""
+        if len(pts) == 0:
+            scat.set_offsets(np.empty((0, 2)))
+            scat.set_array(None)
+            return
+        import matplotlib.colors as mcolors
+        r, g, b, _ = mcolors.to_rgba(base_color)
+        rgba = np.tile([r, g, b, 1.0], (len(pts), 1))
+        rgba[:, 3] = alphas
+        scat.set_offsets(pts)
+        scat.set_facecolors(rgba)
+        scat.set_edgecolors(rgba)
+
     def draw_frame(t):
-        idx = np.arange(t + 1) if trail else np.array([t])
+        if trail:
+            start = max(0, t + 1 - trail_length)
+            idx = np.arange(start, t + 1)
+        else:
+            idx = np.array([t])
 
-        g1_idx = idx[goal_id_per_t[idx] == 1]
-        g2_idx = idx[goal_id_per_t[idx] == 2]
+        alphas = _make_alphas(idx)
 
-        scat_g1.set_offsets(X[g1_idx] if len(g1_idx) else np.empty((0, 2)))
-        scat_g2.set_offsets(X[g2_idx] if len(g2_idx) else np.empty((0, 2)))
+        g1_mask = goal_id_per_t[idx] == 1
+        g2_mask = goal_id_per_t[idx] == 2
+
+        _update_scatter(scat_g1, X[idx[g1_mask]], alphas[g1_mask], goal_colors.get(1, "blue"))
+        _update_scatter(scat_g2, X[idx[g2_mask]], alphas[g2_mask], goal_colors.get(2, "green"))
 
         x_dot.set_data([X[t, 0]], [X[t, 1]])
         a1_circle.center = (X[t, 0], X[t, 1])
@@ -661,16 +696,14 @@ def animate_patrol(
         state["t"] = 0
         state["playing"] = True
         btn_play.label.set_text("Pause")
-
         draw_frame(0)
         fig.canvas.draw_idle()
-        btn_replay.label.set_text("Replay") # This "activates" the button
+        btn_replay.label.set_text("Replay")
 
     def on_save(_event):
         state["playing"] = False
         btn_play.label.set_text("Play")
-
-        btn_save.label.set_text("Save Frame") # This "activates" the button
+        btn_save.label.set_text("Save Frame")
 
         root = tk.Tk()
         root.withdraw()
@@ -709,6 +742,7 @@ def animate_competing_agents(
     goal_colors=None,
     interval_ms=30,
     trail=True,
+    trail_length=80,
     figsize=(7, 7),
 ):
     if goal_colors is None:
@@ -751,7 +785,7 @@ def animate_competing_agents(
     a1_circle = plt.Circle((0, 0), safe_radius / 2, color="black", fill=False, linestyle="--")
     ax.add_patch(a1_circle)
 
-    scat_a2  = ax.scatter([], [], s=12, color="orange", alpha=0.35)
+    scat_a2  = ax.scatter([], [], s=12, color="orange")
     a2_dot,  = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="Agent 2")
     a2_circle = plt.Circle((0, 0), safe_radius / 2, color="r", fill=False, linestyle="--")
     ax.add_patch(a2_circle)
@@ -773,15 +807,44 @@ def animate_competing_agents(
 
     state = {"t": 0, "playing": True, "_slider_updating": False}
 
+    def _make_alphas(n):
+        if n == 0:
+            return np.array([])
+        if not trail:
+            return np.ones(n)
+        ages = np.arange(n)
+        alphas = (ages / max(n - 1, 1)) ** 1.5
+        return np.clip(alphas, 0.05, 1.0)
+
+    def _update_scatter(scat, pts, alphas, base_color):
+        if len(pts) == 0:
+            scat.set_offsets(np.empty((0, 2)))
+            scat.set_facecolors(np.empty((0, 4)))
+            scat.set_edgecolors(np.empty((0, 4)))
+            return
+        import matplotlib.colors as mcolors
+        r, g, b, _ = mcolors.to_rgba(base_color)
+        rgba = np.tile([r, g, b, 1.0], (len(pts), 1))
+        rgba[:, 3] = alphas
+        scat.set_offsets(pts)
+        scat.set_facecolors(rgba)
+        scat.set_edgecolors(rgba)
+
     def draw_frame(t):
-        idx = np.arange(t + 1) if trail else np.array([t])
+        if trail:
+            start = max(0, t + 1 - trail_length)
+            idx = np.arange(start, t + 1)
+        else:
+            idx = np.array([t])
 
-        g1_idx = idx[goal_id_per_t[idx] == 1]
-        g2_idx = idx[goal_id_per_t[idx] == 2]
+        alphas = _make_alphas(len(idx))
 
-        scat_g1.set_offsets(X1[g1_idx] if len(g1_idx) else np.empty((0, 2)))
-        scat_g2.set_offsets(X1[g2_idx] if len(g2_idx) else np.empty((0, 2)))
-        scat_a2.set_offsets(X2[idx]    if len(idx)    else np.empty((0, 2)))
+        g1_mask = goal_id_per_t[idx] == 1
+        g2_mask = goal_id_per_t[idx] == 2
+
+        _update_scatter(scat_g1, X1[idx[g1_mask]], alphas[g1_mask], goal_colors.get(1, "blue"))
+        _update_scatter(scat_g2, X1[idx[g2_mask]], alphas[g2_mask], goal_colors.get(2, "green"))
+        _update_scatter(scat_a2, X2[idx],          alphas,          "orange")
 
         a1_dot.set_data([X1[t, 0]], [X1[t, 1]])
         a1_circle.center = (X1[t, 0], X1[t, 1])
@@ -797,22 +860,21 @@ def animate_competing_agents(
 
     def init():
         state["t"] = 0
-        scat_g1.set_offsets(np.empty((0, 2)))
-        scat_g2.set_offsets(np.empty((0, 2)))
-        scat_a2.set_offsets(np.empty((0, 2)))
+        for scat in (scat_g1, scat_g2, scat_a2):
+            scat.set_offsets(np.empty((0, 2)))
+            scat.set_facecolors(np.empty((0, 4)))
+            scat.set_edgecolors(np.empty((0, 4)))
         a1_dot.set_data([], [])
         a2_dot.set_data([], [])
         iter_text.set_text("iteration: 0")
         return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot, iter_text
 
     def update(_):
-        # "t == -1" means: draw frame 0 next (used by Replay)
         if state["playing"]:
             if state["t"] < 0:
                 state["t"] = 0
             else:
                 state["t"] = min(state["t"] + 1, T - 1)
-
         return draw_frame(state["t"])
 
     anim = FuncAnimation(fig, update, init_func=init, frames=None,
@@ -839,9 +901,9 @@ def animate_competing_agents(
     ax_reset = fig.add_axes([0.24, 0.01, 0.10, 0.04])
     ax_save  = fig.add_axes([0.38, 0.01, 0.14, 0.04])
 
-    btn_play  = Button(ax_play,  "Pause")
+    btn_play   = Button(ax_play,  "Pause")
     btn_replay = Button(ax_reset, "Replay")
-    btn_save  = Button(ax_save,  "Save Frame")
+    btn_save   = Button(ax_save,  "Save Frame")
 
     def on_play(_event):
         if not state["playing"] and state["t"] >= T - 1:
@@ -854,17 +916,14 @@ def animate_competing_agents(
         state["t"] = 0
         state["playing"] = True
         btn_play.label.set_text("Pause")
-
         draw_frame(0)
         fig.canvas.draw_idle()
-        btn_replay.label.set_text("Replay") # This "activates" the button
+        btn_replay.label.set_text("Replay")
 
     def on_save(_event):
         state["playing"] = False
         btn_play.label.set_text("Play")
-
-        btn_save.label.set_text("Save Frame")  # This "activates" the button
-
+        btn_save.label.set_text("Save Frame")
         fig.canvas.draw_idle()
 
         root = tk.Tk()
