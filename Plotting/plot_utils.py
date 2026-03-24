@@ -515,6 +515,7 @@ def animate_patrol(
     goal_switches,
     safe_radius,
     case,
+    goal_completion_threshold,
     goal_colors=None,
     interval_ms=30,
     trail=True,
@@ -549,18 +550,20 @@ def animate_patrol(
     for i, goal in enumerate(goals, start=1):
         gx, gy = goal
         color = colors[(i - 1) % len(colors)]
-        circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
+        circle = plt.Circle((gx, gy), goal_completion_threshold, color=color, fill=False, linewidth=2)
         ax.add_patch(circle)
         ax.text(gx, gy, str(i), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")
 
-    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"),  label="traj (Goal 1)")
-    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="traj (Goal 2)")
-    x_dot,  = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="x (current)")
+    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"),  label="Goal 1")
+    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="Goal 2")
+    x_dot,  = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="Agent")
+    a1_circle = plt.Circle((0, 0), safe_radius / 2, color="black", fill=False, linestyle="--")
+    ax.add_patch(a1_circle)
 
-    obs_circle = plt.Circle((O[0, 0], O[0, 1]), safe_radius, color="r", fill=False, linestyle="--")
+    obs_circle = plt.Circle((O[0, 0], O[0, 1]), safe_radius / 2, color="r", fill=False, linestyle="--")
     ax.add_patch(obs_circle)
-    obs_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="obstacle (current)")
+    obs_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="Obstacle")
 
     all_xy = np.vstack([X, O, goal1[None, :], goal2[None, :]])
     xmin, ymin = np.min(all_xy, axis=0) - safe_radius
@@ -572,7 +575,7 @@ def animate_patrol(
     ax.legend(loc="lower right", borderaxespad=0.0)
 
     iter_text = ax.text(
-        0.02, 0.97, "sim_iteration: 0",
+        0.02, 0.97, "iteration: 0",
         transform=ax.transAxes, fontsize=10, verticalalignment="top",
         bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.7, edgecolor="gray"),
     )
@@ -589,15 +592,16 @@ def animate_patrol(
         scat_g2.set_offsets(X[g2_idx] if len(g2_idx) else np.empty((0, 2)))
 
         x_dot.set_data([X[t, 0]], [X[t, 1]])
+        a1_circle.center = (X[t, 0], X[t, 1])
         obs_dot.set_data([O[t, 0]], [O[t, 1]])
         obs_circle.center = (O[t, 0], O[t, 1])
-        iter_text.set_text(f"sim_iteration: {t}")
+        iter_text.set_text(f"iteration: {t}")
 
         state["_slider_updating"] = True
         slider.set_val(t)
         state["_slider_updating"] = False
 
-        return scat_g1, scat_g2, x_dot, obs_dot, obs_circle, iter_text
+        return scat_g1, scat_g2, x_dot, obs_dot, a1_circle, obs_circle, iter_text
 
     def init():
         state["t"] = 0
@@ -606,7 +610,7 @@ def animate_patrol(
         x_dot.set_data([], [])
         obs_dot.set_data([], [])
         obs_circle.center = (O[0, 0], O[0, 1])
-        iter_text.set_text("sim_iteration: 0")
+        iter_text.set_text("iteration: 0")
         return scat_g1, scat_g2, x_dot, obs_dot, obs_circle, iter_text
 
     def update(_):
@@ -701,10 +705,11 @@ def animate_competing_agents(
     goal_switches,
     safe_radius,
     case,
+    goal_completion_threshold=0.1,
     goal_colors=None,
     interval_ms=30,
     trail=True,
-    figsize=(8, 8),
+    figsize=(7, 7),
 ):
     if goal_colors is None:
         goal_colors = {1: "blue", 2: "green"}
@@ -726,7 +731,7 @@ def animate_competing_agents(
     goal_id_per_t[goal_id_per_t == 0] = 1
 
     fig, ax = plt.subplots(figsize=figsize)
-    fig.subplots_adjust(bottom=0.18)
+    fig.subplots_adjust(bottom=0.22)
 
     goals = [goal1, goal2]
     plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
@@ -735,25 +740,25 @@ def animate_competing_agents(
     for i, goal in enumerate(goals, start=1):
         gx, gy = goal
         color = colors[(i - 1) % len(colors)]
-        circle = plt.Circle((gx, gy), 0.1, color=color, fill=False, linewidth=2)
+        circle = plt.Circle((gx, gy), goal_completion_threshold, color=color, fill=False, linewidth=2)
         ax.add_patch(circle)
         ax.text(gx, gy, str(i), color="black", fontsize=10,
                 ha="center", va="center", weight="bold")
 
-    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"),  label="agent1 (Goal 1)")
-    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="agent1 (Goal 2)")
-    a1_dot,  = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="black", label="agent1 (current)")
+    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"),  label="Goal 1")
+    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="Goal 2")
+    a1_dot,  = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="black", label="Agent 1")
     a1_circle = plt.Circle((0, 0), safe_radius / 2, color="black", fill=False, linestyle="--")
     ax.add_patch(a1_circle)
 
-    scat_a2  = ax.scatter([], [], s=12, color="orange", alpha=0.35, label="agent2 (trail)")
-    a2_dot,  = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="agent2 (current)")
+    scat_a2  = ax.scatter([], [], s=12, color="orange", alpha=0.35)
+    a2_dot,  = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="Agent 2")
     a2_circle = plt.Circle((0, 0), safe_radius / 2, color="r", fill=False, linestyle="--")
     ax.add_patch(a2_circle)
 
     all_xy = np.vstack([X1, X2, goal1[None, :], goal2[None, :]])
-    xmin, ymin = np.min(all_xy - safe_radius * 2, axis=0)
-    xmax, ymax = np.max(all_xy + safe_radius * 2, axis=0)
+    xmin, ymin = np.min(all_xy, axis=0) - safe_radius
+    xmax, ymax = np.max(all_xy, axis=0) + safe_radius
     ax.set_xlim(xmin, xmax)
     ax.set_ylim(ymin, ymax)
     ax.set_aspect("equal", adjustable="box")
@@ -761,7 +766,7 @@ def animate_competing_agents(
     ax.legend(loc="lower right", borderaxespad=0.0)
 
     iter_text = ax.text(
-        0.02, 0.97, "sim_iteration: 0",
+        0.02, 0.97, "iteration: 0",
         transform=ax.transAxes, fontsize=10, verticalalignment="top",
         bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.7, edgecolor="gray"),
     )
@@ -782,7 +787,7 @@ def animate_competing_agents(
         a1_circle.center = (X1[t, 0], X1[t, 1])
         a2_dot.set_data([X2[t, 0]], [X2[t, 1]])
         a2_circle.center = (X2[t, 0], X2[t, 1])
-        iter_text.set_text(f"sim_iteration: {t}")
+        iter_text.set_text(f"iteration: {t}")
 
         state["_slider_updating"] = True
         slider.set_val(t)
@@ -797,7 +802,7 @@ def animate_competing_agents(
         scat_a2.set_offsets(np.empty((0, 2)))
         a1_dot.set_data([], [])
         a2_dot.set_data([], [])
-        iter_text.set_text("sim_iteration: 0")
+        iter_text.set_text("iteration: 0")
         return scat_g1, scat_g2, scat_a2, a1_dot, a2_dot, iter_text
 
     def update(_):
@@ -915,7 +920,7 @@ def animate_multi_agents(
     agent_colors=None,
     interval_ms=30,
     trail=True,
-    figsize=(8, 8),
+    figsize=(7, 7),
 ):
     trajectories = {}
 

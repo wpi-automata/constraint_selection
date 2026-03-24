@@ -441,10 +441,10 @@ def two_agent_dubins_sim_params():
     goal_completion_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-1.0, 0.0, 0.5, np.pi/2])
-    goal1 = np.array([-1.0, 2.0])
-    goal2 = np.array([0.0,  2.0])
-    obstacle = np.array([-0.5, 0.5, 0.5, 0.75*np.pi])
+    x_true = np.array([0.0, 0.0, 0.5, np.pi/2])
+    goal1 = np.array([0.0, 3.0])
+    goal2 = np.array([3.0,  3.0])
+    obstacle = np.array([0.5, 0.5, 0.5, 0.75*np.pi])
     u_opt = np.zeros(m)
 
     nominal_controller = unicycle_proportional_controller
@@ -500,10 +500,10 @@ def patrolling_dubins_sim_params():
     goal_completion_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([-6.0, -6.0, 0.5, np.pi/2])
-    goal1 = np.array([-6.0, -1.0])
-    goal2 = np.array([-0.15,  -1.0])
-    obstacle = np.array([-3.0, -1.0, 0.5, np.pi])
+    x_true = np.array([0.0, 0.0, 0.5, np.pi/2])
+    goal1 = np.array([0.0, 5.0])
+    goal2 = np.array([6.0,  5.0])
+    obstacle = np.array([3.0, 5.0, 0.5, np.pi])
     u_opt = np.zeros(m)
 
     nominal_controller = unicycle_proportional_controller

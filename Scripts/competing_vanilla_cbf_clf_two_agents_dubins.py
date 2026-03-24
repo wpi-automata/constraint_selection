@@ -131,26 +131,26 @@ def sim(sim_params, case):
         rhs_V = rhs_V1
         current_goal = goal1 
 
-    combined_condition = False
+    # combined_condition = False
 
-    cbf_constraint = h <= cbf_threshold
-    similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
+    # cbf_constraint = h <= cbf_threshold
+    # similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
 
-    if case == "barrier":
-        combined_condition = cbf_constraint
-    elif case == "cos_sim":
-        combined_condition = similarity_angle_constraint
-    elif case == "mixed":
-        combined_condition = cbf_constraint or similarity_angle_constraint
+    # if case == "barrier":
+    #     combined_condition = cbf_constraint
+    # elif case == "cos_sim":
+    #     combined_condition = similarity_angle_constraint
+    # elif case == "mixed":
+    #     combined_condition = cbf_constraint or similarity_angle_constraint
     
-    if combined_condition:
-        if current_clf == CLFs[0] and not reached_goal[1]:
-            current_clf = CLFs[1]
-        elif current_clf == CLFs[1]  and not reached_goal[0]:
-            current_clf = CLFs[0]
+    # if combined_condition:
+    #     if current_clf == CLFs[0] and not reached_goal[1]:
+    #         current_clf = CLFs[1]
+    #     elif current_clf == CLFs[1]  and not reached_goal[0]:
+    #         current_clf = CLFs[0]
 
     goal_switches = {}
-    goal_switches[0] = current_clf
+    # goal_switches[0] = current_clf
     
     # -------------------------------------------------- Initial agent2 setup -----------------------------------------------------------
 
@@ -416,7 +416,7 @@ def sim(sim_params, case):
         key=lambda x: x[1]  # sort by k
     )
 
-    _, _, anim = animate_competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list, safe_radius, case)
+    _, _, anim = animate_competing_agents(x_traj, agent2_traj, goal1, goal2, goal_switches_list, safe_radius, case, goal_completion_threshold)
 
     exp_data = ExperimentData(
         state_traj=np.array(x_traj),
@@ -439,13 +439,13 @@ def main(case, output_dir = None, save=False):
     sim_params = two_agent_dubins_sim_params()
     exp_data, logs, anim = sim(sim_params, case)
     animate(anim, f"competing_agents_traj_{case}", save, output_dir)   
-    generate_plots(exp_data, save, output_dir, plot=['traj'])
+    # generate_plots(exp_data, save, output_dir, plot=['gradients_D'])
     sim_info(sim_params, logs, save, output_dir) 
 
 if __name__ == "__main__":
         script_dir = os.path.dirname(os.path.abspath(__file__))
 
-        case = "cos_sim"
+        case = "no_switch"
         output_dir = os.path.join(script_dir, "2_Agents_Results_fixed_frames", case)
 
         os.makedirs(output_dir, exist_ok=True)
