@@ -182,27 +182,7 @@ def sim(sim_params, case):
         A = jnp.vstack(A_rows)
         u = jnp.hstack(u_rows)
         l = jnp.hstack(l_rows)
-
-        # A = jnp.vstack([
-        #     # jnp.concatenate((Lg_Lf_V, jnp.array([-1.0])))[None, :],  # LgLfV u <= -[omega_1 omega_2].T @[V_dot V] - Lf^2V
-        #     jnp.concatenate((-Lg_Lf_h, jnp.array([0.0])))[None, :], # LHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
-        #     jnp.eye(var_dim)
-        # ])
-    
-        # u = jnp.hstack([
-        #     # (rhs_V + 1e-6).squeeze(),
-        #     (rhs).squeeze(), # RHS of: -LgLfh u <= -[alpha1 alpha2].T @ [Lfh h] + Lf^2h
-        #     U_MAX, 
-        #     jnp.inf # no upper limit on slack
-        # ])
-
-        # l = jnp.hstack([
-        #     # -jnp.inf, # No lower limit on CLF condition
-        #     -jnp.inf, # No lower limit on CBF condition
-        #     -U_MAX,
-        #     0.0 # slack can't be negative
-        # ])
-
+        
         sol = solver.run(params_obj=(Q, c), params_eq=A, params_ineq=(l, u)).params
         return sol
 

@@ -277,7 +277,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
         # t_complete_check += time.perf_counter() - t0
 
         if experiment_complete:
-            completion_iter = k
+            completion_iter = k # Completion iteration for experiment
             break
 
     # --- print timing summary ---
@@ -310,7 +310,7 @@ def sim(sim_params, case, return_anim = True, no_cbf = False, profile_time = Fal
     # Combine logs for all agents
     for agent in agent_list:
         if agent.completion_iter == jnp.inf:
-            agent.completion_iter = N - 1
+            agent.completion_iter = N - 1 # If experiment times out, then this agent's "completion iteration" is marked as max_iter (N-1), to help with indexing in animation/plotting.
         logs = logs + agent.logs
 
     logs.append(f"[Sim Completion] at k = {completion_iter}")

@@ -145,7 +145,7 @@ class Agent(Entity):
                 candidate_CLFs_dict[clf_id] = value
 
         if not candidate_CLFs_dict:
-            if self.completion_iter == jnp.inf:
+            if self.completion_iter == jnp.inf: # If this agent's completion_iter isn't set, set it now (since all goals are complete)
                 self.completion_iter = k
                 self.logs.append(f"[Completion] Agent {self.id} completed all goals at k = {k:.3f} and x = {jnp.round(self.pos, 3)}")
             return # All goals completed, nothing to change
