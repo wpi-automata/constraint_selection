@@ -537,6 +537,62 @@ def patrolling_dubins_sim_params():
     return sim_params
 
 def fixed_sim_params():
+    # --- Simulation parameters ---
+    dt = 0.01
+    N = 2500
+    clf_slack_penalty = 1e3
+    safe_radius = 0.6
+    clf_gain = 2.5
+    cbf_gain = 10.0
+    U_MAX = 2*jnp.array([0.1, 0.1])
+    m = len(U_MAX)
+    var_dim = m + 1
+
+    dynamics = SimpleDynamics()
+
+    # --- Thresholds ---
+    min_dwell_time_threshold = 8.0
+    last_switch_time = -min_dwell_time_threshold
+    cbf_threshold = 0.5 # 0.00025
+    clf_completion_threshold = 0.01 # When using CLF-value based goal completion
+    goal_completion_threshold = 0.25 # When using euclidean-based goal completion
+    similarity_angle_threshold = 0.1
+
+    # --- Initial and environment states ---
+    x_true = np.array([0.0, 0.0]) 
+    obstacle = np.array([0.0, 1.0])
+    goal1 = np.array([0.0, 2.5])
+    goal2 = np.array([2.0, 2.5])
+    u_opt = np.zeros(2)
+
+    # --- Wrap everything ---
+    sim_params = {
+        "dt": dt,
+        "N": N,
+        "clf_slack_penalty": clf_slack_penalty,
+        "safe_radius": safe_radius,
+        "clf_gain": clf_gain,
+        "cbf_gain": cbf_gain,
+        "U_MAX": U_MAX,
+        "m": m,
+        "var_dim": var_dim,
+        "dynamics": dynamics,
+        "min_dwell_time_threshold": min_dwell_time_threshold,
+        "last_switch_time": last_switch_time,
+        "cbf_threshold": cbf_threshold,
+        "clf_completion_threshold": clf_completion_threshold,
+        "goal_completion_threshold": goal_completion_threshold,
+        "similarity_angle_threshold": similarity_angle_threshold,
+        "x_true": x_true,
+        "u_opt": u_opt,
+        "goal1": goal1,
+        "goal2": goal2,
+        "obstacle": obstacle,
+    }
+
+    return sim_params
+
+def fixed_sim_params_dubins():
     dt = 0.1
     N = 2000
     clf_slack_penalty = 10

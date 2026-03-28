@@ -199,19 +199,16 @@ def sim(sim_params, case):
     for k in tqdm(range(N), desc="Simulating"):
         t = k * dt
 
-        # Get reading from sensor
-        x_measured = sensor(x_true, t, std=0.001)
-
-        v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_measured, u_opt)
+        v_x, v_y, V1, L_f_V1, L_g_V1, V2, L_f_V2, L_g_V2, h, L_f_h, L_g_h, grad_V1, grad_V2, grad_h_x = get_function_values_cpu(x_true, u_opt)
 
         clf_values[0] = V1
         clf_values[1] = V2
 
-        D1 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_measured, 
+        D1 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_true, 
                 clf=fixed_goal_clf1,
                 grad_h = grad_h_x)
         
-        D2 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_measured, 
+        D2 = norm.pdf(h, loc=0.0, scale=0.4)*signed_prox_func(x_true, 
                 clf=fixed_goal_clf2,
                 grad_h = grad_h_x)
 
@@ -227,17 +224,17 @@ def sim(sim_params, case):
             grad_V_value = grad_V1
             similarity_angle = D1
 
-        g_list.append(dynamics.g(x_measured))
+        g_list.append(dynamics.g(x_true))
         L_f_h_list.append(L_f_h)
         L_g_h_list.append(L_g_h)
 
         if not reached_goal[0] and V1 <= clf_completion_threshold:
             reached_goal[0] = True
-            logs.append(f"Reached goal 1 at {t:.3f} and x = {np.round(x_measured, 3)}")
+            logs.append(f"Reached goal 1 at {t:.3f} and x = {np.round(x_true, 3)}")
 
         if not reached_goal[1] and V2 <= clf_completion_threshold:
             reached_goal[1] = True
-            logs.append(f"Reached goal 2 at {t:.3f} and x = {np.round(x_measured, 3)}")
+            logs.append(f"Reached goal 2 at {t:.3f} and x = {np.round(x_true, 3)}")
 
         if not case == "no_switch":
 
@@ -263,25 +260,25 @@ def sim(sim_params, case):
                         current_clf = CLFs[0]
 
                     goal_switches[k] = current_clf
-                    logs.append(f"[CBF/Sim_Ang] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+                    logs.append(f"[CBF/Sim_Ang] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_true, 3)}")
                 else:
                     smallest_clf = np.argmin(clf_values)
                     if smallest_clf != clf_values[current_clf - 1] and not reached_goal[smallest_clf]:
                             current_clf = int(smallest_clf) + 1
                             goal_switches[k] = current_clf
-                            logs.append(f"[Smallest_CLF] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+                            logs.append(f"[Smallest_CLF] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_true, 3)}")
 
         if current_clf != CLFs[1] and reached_goal[0] == True and reached_goal[1] == False:
             current_clf = CLFs[1]
 
             goal_switches[k] = current_clf
-            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_true, 3)}")
 
         elif current_clf != CLFs[0] and reached_goal[1] == True and reached_goal [0] == False:
             current_clf = CLFs[0]
 
             goal_switches[k] = current_clf
-            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_measured, 3)}")
+            logs.append(f"[Compl] Switched to CLF {current_clf} at t = {t:.3f} and x = {np.round(x_true, 3)}")
 
         if current_clf == CLFs[0]:
             V = V1
@@ -329,7 +326,7 @@ def sim(sim_params, case):
     )
 
     exp_data = ExperimentData(
-        x_traj=np.array(x_traj),
+        state_traj=np.array(x_traj),
         goal1=goal1,
         goal2=goal2,
         goal_switches=goal_switches_list,
@@ -380,7 +377,7 @@ def batch(N=3, case="cos_sim"):
 def main(case, save=False):
     sim_params = fixed_sim_params()
     exp_data, logs = sim(sim_params, case)
-    generate_plots(exp_data, save, None)
+    generate_plots(exp_data, save, None, plot=["traj", "controls", "gradients_D"])
     sim_info(sim_params, logs, save)
 
 if __name__ == "__main__":
@@ -392,4 +389,4 @@ if __name__ == "__main__":
             print(f"------- Case ------- {case}")
             batch(N=500, case=case) # no_switch, barrier, cos_sim, mixed
     else:
-        main(case = "cos_sim")
+        main(case = "no_switch")

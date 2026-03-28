@@ -381,7 +381,7 @@ def batch(N=3, case="cos_sim"):
     print(f"\nAll {N} experiments completed. Results saved in {base_dir}")
 
 def main(case, exp_dir = "Results"):
-    sim_params = fixed_sim_params()
+    sim_params = fixed_sim_params_dubins()
     exp_data, logs = sim(sim_params, case)
     sim_info(sim_params, logs, save=False, output_dir=exp_dir)
     generate_plots(exp_data, save=False, output_dir=exp_dir, plot=["traj", "controls", 'velocities'])

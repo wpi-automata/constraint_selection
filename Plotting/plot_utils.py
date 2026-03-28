@@ -79,7 +79,7 @@ def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
         x_seg = x[start_idx:end_idx + 1]
         y_seg = y[start_idx:end_idx + 1]
 
-        POINT_SPACING = 1 # How many points to skip in trajectory for plotting
+        POINT_SPACING = 20 # How many points to skip in trajectory for plotting
 
         # dynamic spacing (This ensures the quiver trajectory doesn't contain any missing elements (gaps))
         spacing = POINT_SPACING
