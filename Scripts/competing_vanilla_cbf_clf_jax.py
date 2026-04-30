@@ -27,7 +27,7 @@ def sim(sim_params, case):
         clf_gain, cbf_gain, U_MAX, m, var_dim,
         dynamics,
         min_dwell_time_threshold, last_switch_time,
-        cbf_threshold, clf_completion_threshold,
+        cbf_threshold, goal_completion_threshold,
         similarity_angle_threshold,
         x_true, u_opt, goal1, goal2, obstacle
     ) = (
@@ -37,7 +37,7 @@ def sim(sim_params, case):
         sim_params["U_MAX"], sim_params["m"], sim_params["var_dim"],
         sim_params["dynamics"],
         sim_params["min_dwell_time_threshold"], sim_params["last_switch_time"],
-        sim_params["cbf_threshold"], sim_params["clf_completion_threshold"],
+        sim_params["cbf_threshold"], sim_params["goal_completion_threshold"],
         sim_params["similarity_angle_threshold"],
         sim_params["x_true"], sim_params["u_opt"],
         sim_params["goal1"], sim_params["goal2"], sim_params["obstacle"],
@@ -228,11 +228,11 @@ def sim(sim_params, case):
         L_f_h_list.append(L_f_h)
         L_g_h_list.append(L_g_h)
 
-        if not reached_goal[0] and V1 <= clf_completion_threshold:
+        if not reached_goal[0] and np.linalg.norm(x_true[:2] - goal1) <= goal_completion_threshold:
             reached_goal[0] = True
             logs.append(f"Reached goal 1 at {t:.3f} and x = {np.round(x_true, 3)}")
 
-        if not reached_goal[1] and V2 <= clf_completion_threshold:
+        if not reached_goal[1] and np.linalg.norm(x_true[:2] - goal2) <= goal_completion_threshold:
             reached_goal[1] = True
             logs.append(f"Reached goal 2 at {t:.3f} and x = {np.round(x_true, 3)}")
 
@@ -240,7 +240,6 @@ def sim(sim_params, case):
 
             time_constraint = t - last_switch_time >= min_dwell_time_threshold
 
-            cbf_constraint = h <= cbf_threshold
             similarity_angle_constraint = similarity_angle >= 1.0 - similarity_angle_threshold 
 
             if case == "barrier":
@@ -348,6 +347,8 @@ def sim(sim_params, case):
         D_list=D_list,
     )
 
+    # np.savez(f"barrier_switching_failure_{case}.npz", np.array(x_traj), goal_switches_list, np.array(obstacle), np.array(safe_radius), np.array(goal1), np.array(goal2))
+
     return exp_data, logs
 
 def batch(N=3, case="cos_sim"):
@@ -389,4 +390,4 @@ if __name__ == "__main__":
             print(f"------- Case ------- {case}")
             batch(N=500, case=case) # no_switch, barrier, cos_sim, mixed
     else:
-        main(case = "no_switch")
+        main(case = "cos_sim")
