@@ -519,9 +519,18 @@ def animate_patrol(
     goal_colors=None,
     interval_ms=30,
     trail=True,
-    trail_length=80,   # how many past points to show
+    trail_length=80,
     figsize=(7, 7),
 ):
+    import numpy as np
+    import matplotlib.pyplot as plt
+    from matplotlib.animation import FuncAnimation
+    from matplotlib.widgets import Slider, Button
+    import matplotlib.colors as mcolors
+    import tkinter as tk
+    from tkinter import filedialog
+    import os
+
     if goal_colors is None:
         goal_colors = {1: "blue", 2: "green"}
 
@@ -544,28 +553,26 @@ def animate_patrol(
     fig, ax = plt.subplots(figsize=figsize)
     fig.subplots_adjust(bottom=0.22)
 
+    # Draw goal circles (solid filled)
     goals = [goal1, goal2]
-    plt.rcParams["axes.prop_cycle"] = plt.cycler(color=list(goal_colors.values()))
-    colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
-
     for i, goal in enumerate(goals, start=1):
         gx, gy = goal
-        color = colors[(i - 1) % len(colors)]
-        circle = plt.Circle((gx, gy), goal_completion_threshold, color=color, fill=False, linewidth=2)
+        color = goal_colors.get(i, "blue")
+        circle = plt.Circle((gx, gy), goal_completion_threshold, color=color, fill=True, alpha=0.6)
         ax.add_patch(circle)
-        ax.text(gx, gy, str(i), color="black", fontsize=10,
-                ha="center", va="center", weight="bold")
 
-    # Use scatter with dummy data; we'll update offsets + alpha each frame
-    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"),  label="Goal 1")
-    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"), label="Goal 2")
-    x_dot,  = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="Agent")
+    # Agent
+    x_dot, = ax.plot([], [], marker="o", markersize=5, linestyle="None", color="black", label="Agent")
     a1_circle = plt.Circle((0, 0), safe_radius / 2, color="black", fill=False, linestyle="--")
     ax.add_patch(a1_circle)
 
+    # Obstacle
     obs_circle = plt.Circle((O[0, 0], O[0, 1]), safe_radius / 2, color="r", fill=False, linestyle="--")
     ax.add_patch(obs_circle)
     obs_dot, = ax.plot([], [], marker="o", markersize=4, linestyle="None", color="r", label="Obstacle")
+
+    # Obstacle trail
+    obs_trail = ax.scatter([], [], s=10, color="red")
 
     all_xy = np.vstack([X, O, goal1[None, :], goal2[None, :]])
     xmin, ymin = np.min(all_xy, axis=0) - safe_radius
@@ -585,25 +592,19 @@ def animate_patrol(
     state = {"t": 0, "playing": True, "_slider_updating": False}
 
     def _make_alphas(idx):
-        """Return a float array of alphas, newest point = 1.0, fading back over trail_length steps."""
         n = len(idx)
         if n == 0:
-            return np.array([])
+            return np.ones(0)
         if not trail:
             return np.ones(n)
-        # positions within the visible window; the last entry is the most recent
-        ages = np.arange(n)           # 0 = oldest shown, n-1 = newest
-        alphas = (ages / max(n - 1, 1)) ** 1.5   # non-linear fade; tweak exponent to taste
-        alphas = np.clip(alphas, 0.05, 1.0)       # floor so oldest points don't vanish entirely
-        return alphas
+        ages = np.arange(n)
+        alphas = (ages / max(n - 1, 1)) ** 1.5
+        return np.clip(alphas, 0.05, 1.0)
 
     def _update_scatter(scat, pts, alphas, base_color):
-        """Push new offsets and per-point RGBA colours into a PathCollection."""
         if len(pts) == 0:
             scat.set_offsets(np.empty((0, 2)))
-            scat.set_array(None)
             return
-        import matplotlib.colors as mcolors
         r, g, b, _ = mcolors.to_rgba(base_color)
         rgba = np.tile([r, g, b, 1.0], (len(pts), 1))
         rgba[:, 3] = alphas
@@ -616,37 +617,48 @@ def animate_patrol(
             start = max(0, t + 1 - trail_length)
             idx = np.arange(start, t + 1)
         else:
-            idx = np.array([t])
+            idx = np.arange(0, t + 1)  # keep all previous points visible
 
         alphas = _make_alphas(idx)
 
+        # Goal trails
         g1_mask = goal_id_per_t[idx] == 1
         g2_mask = goal_id_per_t[idx] == 2
 
         _update_scatter(scat_g1, X[idx[g1_mask]], alphas[g1_mask], goal_colors.get(1, "blue"))
         _update_scatter(scat_g2, X[idx[g2_mask]], alphas[g2_mask], goal_colors.get(2, "green"))
 
+        # Obstacle trail update
+        _update_scatter(obs_trail, O[idx], alphas, "red")
+
         x_dot.set_data([X[t, 0]], [X[t, 1]])
         a1_circle.center = (X[t, 0], X[t, 1])
+
         obs_dot.set_data([O[t, 0]], [O[t, 1]])
         obs_circle.center = (O[t, 0], O[t, 1])
+
         iter_text.set_text(f"iteration: {t}")
 
         state["_slider_updating"] = True
         slider.set_val(t)
         state["_slider_updating"] = False
 
-        return scat_g1, scat_g2, x_dot, obs_dot, a1_circle, obs_circle, iter_text
+        return scat_g1, scat_g2, x_dot, obs_dot, obs_trail, a1_circle, obs_circle, iter_text
 
     def init():
         state["t"] = 0
         scat_g1.set_offsets(np.empty((0, 2)))
         scat_g2.set_offsets(np.empty((0, 2)))
+        obs_trail.set_offsets(np.empty((0, 2)))
         x_dot.set_data([], [])
         obs_dot.set_data([], [])
         obs_circle.center = (O[0, 0], O[0, 1])
         iter_text.set_text("iteration: 0")
-        return scat_g1, scat_g2, x_dot, obs_dot, obs_circle, iter_text
+        return scat_g1, scat_g2, x_dot, obs_dot, obs_trail, obs_circle, iter_text
+
+    # Setup goal scatters
+    scat_g1 = ax.scatter([], [], s=12, color=goal_colors.get(1, "blue"))
+    scat_g2 = ax.scatter([], [], s=12, color=goal_colors.get(2, "green"))
 
     def update(_):
         if state["playing"]:
@@ -660,7 +672,7 @@ def animate_patrol(
     anim = FuncAnimation(fig, update, init_func=init, frames=None,
                          save_count=T, interval=interval_ms, repeat=True)
 
-    # --- Seek bar ---
+    # Slider
     ax_slider = fig.add_axes([0.10, 0.03, 0.82, 0.03])
     slider = Slider(ax_slider, "", 0, T - 1, valinit=0, valstep=1, color="steelblue")
     slider.valtext.set_visible(False)
@@ -676,7 +688,7 @@ def animate_patrol(
 
     slider.on_changed(on_slider_changed)
 
-    # --- Buttons ---
+    # Buttons
     ax_play  = fig.add_axes([0.10, 0.08, 0.12, 0.05])
     ax_reset = fig.add_axes([0.26, 0.08, 0.12, 0.05])
     ax_save  = fig.add_axes([0.42, 0.08, 0.16, 0.05])
@@ -698,12 +710,10 @@ def animate_patrol(
         btn_play.label.set_text("Pause")
         draw_frame(0)
         fig.canvas.draw_idle()
-        btn_replay.label.set_text("Replay")
 
     def on_save(_event):
         state["playing"] = False
         btn_play.label.set_text("Play")
-        btn_save.label.set_text("Save Frame")
 
         root = tk.Tk()
         root.withdraw()
