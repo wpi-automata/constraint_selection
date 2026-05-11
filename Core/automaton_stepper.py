@@ -11,10 +11,6 @@ def get_automaton():
     complete_all_dropoffs = "(" + " & ".join(f"F d{x}" for x in pairs) + ")"
     pickup_before_dropoff = " & ".join(f"(!d{x} U p{x})" for x in pairs)
 
-
-    # complete_all_dropoffs = "F(" + " & ".join(f"d{x}" for x in pairs) + ")"
-    # pickup_before_dropoff     = " & ".join(f"(!p{x} R !d{x})" for x in pairs)
-
     no_simultaneous_next_flip = " & ".join(
     f"G(!((!{a} & X{a}) & (!{b} & X{b})))"
     for i, a in enumerate(actions)
@@ -27,12 +23,11 @@ def get_automaton():
 
     formula_str = f"({complete_all_dropoffs}) & ({pickup_before_dropoff}) & ({no_simultaneous_flip})"
 
-    print(formula_str)
+    # print(f"Formula: {formula_str}")
 
     aut = spot.translate(formula_str, 'parity', 'deterministic')
 
-    print(aut.to_str())
-    print(aut.is_deterministic()) 
+    # print(aut.to_str())
     dot = aut.to_str('dot')
     with open("aut.dot", "w") as f:
         f.write(dot) # visualize using: dot -Tpng -Gdpi=300 aut.dot -o aut.png
@@ -106,10 +101,14 @@ def find_valid_action_state_pairs(aut, bdict, q, actions):
 def dist(a, b):
     return ((a[0] - b[0])**2 + (a[1] - b[1])**2) ** 0.5
 
-def choose_action_progress(q, robot_pos, locs, aut, bdict, actions):
+def next_best_action_state(q, robot_pos, locs, aut, bdict, actions):
     """
     Decices next goal (pickup/dropoff) location by evaluating current
     automaton state and robot position.
+
+    NOTE: THIS FUNCTION ASSUMES THAT THE ONLY ACTIONS THAT WILL PROGRESS THE 
+          THE AUTOMATON TO THE NEXT STATE ARE WITHOUT NEGATION (i.e. pA, and dA
+          instead of !pA and !dA).
 
     Args:
         q (_type_): Current automaton state
@@ -121,8 +120,9 @@ def choose_action_progress(q, robot_pos, locs, aut, bdict, actions):
     """
 
     candidates = find_valid_action_state_pairs(aut, bdict, q, actions)
+    # print(f"{q} -> ", candidates)
 
-    best = None
+    best = (None, None)
     best_cost = float('inf')
 
     for (a, q_next) in candidates:
@@ -137,17 +137,13 @@ def choose_action_progress(q, robot_pos, locs, aut, bdict, actions):
 def main():
 
     locs = {
-        "pA": (1, 1),
+        "pA": (-10, 1),
         "dA": (5, 5),
         "pB": (8, 1),
         "dB": (10, 5),
     }
 
-    robot_positions = [
-        (0, 0),
-        (1, 1),
-        (5, 5),
-    ]
+    robot_pos = (0, 0)
 
     aut, init_state, accepting, bdict, transitions, actions = get_automaton()
 
@@ -155,23 +151,23 @@ def main():
     accepting_states = {s for s in range(num_states) if aut.state_is_accepting(s)} # usually "0" is accepting
     non_accepting_states = [s for s in range(num_states) if s not in accepting]
 
+    q = init_state
+
+    goal_completion_threshold = 0.5
+
+    print(f"Init State: {init_state} | Accepting States: {accepting_states}")
+
     # Simulation automaton transitions
-    for i in non_accepting_states: # The final state is zero by default
-        
+    while q not in accepting_states: # The final state is zero by default
+        a, q_next = next_best_action_state(q, robot_pos, locs, aut, bdict, actions)
+    
+        # Hardcoded robot motion
+        robot_pos = locs[a]
 
-        q = i
-        candidates = find_valid_action_state_pairs(aut, bdict, q, actions)
-        print(f"q{i} -> ", candidates)
-
-        # robot_pos = robot_positions[i]
-        # action, q_next = choose_action_progress(q, robot_pos, locs, aut, bdict, actions)
-        # print(f"\nStep {i}")
-        # print("Robot:", robot_pos)
-        # print("Action chosen:", action)
-        # print("Old q:", q)
-        # print("New q:", q_next)
-
-        # q = q_next
+        # Transition in automaton
+        if dist(locs[a], robot_pos) <= goal_completion_threshold:
+            print(f"({q}, {a}) -> {q_next}")
+            q = q_next
 
 if __name__ == "__main__":
     main()
