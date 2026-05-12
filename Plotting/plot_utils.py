@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 from dataclasses import dataclass
 from typing import List, Dict, Any, Optional
 from pprint import pprint
+import matplotlib.patches as mpatches
 
 from matplotlib.animation import FuncAnimation, FFMpegWriter
 from matplotlib.widgets import Button, Slider
@@ -40,6 +41,8 @@ class ExperimentData:
     grad_V_list: Optional[List] = None
     g_list: Optional[List] = None
     D_list: Optional[List] = None
+
+    locs: Dict[str, np.ndarray] = None
 
 def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
 
@@ -400,6 +403,42 @@ def generate_plots(exp, save=False, output_dir=None, plot=['traj', 'controls', '
         print(f"\n Saved figures to {output_dir}")
     else:
         plt.show()
+
+
+def plot_pickup_dropoff_trajectory(exp_data):
+    fig, ax = plt.subplots(figsize=(8, 8))
+    
+    locs = exp_data.locs
+    traj = exp_data.state_traj
+    
+    # Plot full trajectory
+    ax.plot(traj[:, 0], traj[:, 1], color='steelblue', linewidth=2)
+    
+    # Plot pickup and dropoff locations
+    for label, loc in locs.items():
+        if label.startswith('p'):
+            ax.scatter(*loc, marker='^', s=150, color='green', zorder=5)
+            ax.annotate(label, loc, textcoords="offset points", xytext=(5, 5))
+        else:
+            ax.scatter(*loc, marker='s', s=150, color='red', zorder=5)
+            ax.annotate(label, loc, textcoords="offset points", xytext=(5, 5))
+    
+    # Start point
+    ax.scatter(*traj[0], marker='o', s=100, color='black', zorder=6)
+    
+    # Legend
+    pickup_marker = mpatches.Patch(color='green', label='Pickup')
+    dropoff_marker = mpatches.Patch(color='red', label='Dropoff')
+    start_marker = mpatches.Patch(color='black', label='Start')
+    ax.legend(handles=[pickup_marker, dropoff_marker, start_marker])
+    
+    ax.set_xlabel('x')
+    ax.set_ylabel('y')
+    ax.set_title('System Trajectory')
+    ax.set_aspect('equal')
+    ax.grid(True)
+    plt.tight_layout()
+    plt.show()
 
 def generate_multi_agent_plots(agent_list, sim_data, goals, save=False, output_dir=None):
 

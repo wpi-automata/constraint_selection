@@ -1,11 +1,31 @@
 import spot
 import string
+import numpy as np
 
 class DispatchAutomaton:
-    def __init__(self, locs, goal_completion_threshold):
-        self.locs = locs
+    def __init__(self, pickup_locs, dropoff_locs, goal_completion_threshold):
+        """
+        Creates an automaton that choses next location (pickup/dropoff).
+
+        Args:
+            pickup_locs  (np.ndarray[np.float64]):  List of pickup locations
+            dropoff_locs (np.ndarray[np.float64]): List of dropoff locations
+            goal_completion_threshold (float):   Proximity threshold for marking
+                                                 a pickup/dropoff location as
+                                                 completed
+        """
+
+        self.loc_labels = list(string.ascii_uppercase[:len(pickup_locs)])
+
+        self.a = None
+
+        self.locs = {}
+        for i, x in enumerate(self.loc_labels):
+            self.locs[f"p{x}"] = pickup_locs[i, :]
+            self.locs[f"d{x}"] = dropoff_locs[i, :]
+            
         self.goal_completion_threshold = goal_completion_threshold
-        self.loc_labels = list(string.ascii_uppercase[:int(len(locs)/2)])
+        
         self.actions = [f"p{x}" for x in self.loc_labels] + [f"d{x}" for x in self.loc_labels]
 
         complete_all_dropoffs = "(" + " & ".join(f"F d{x}" for x in self.loc_labels) + ")"
@@ -102,26 +122,32 @@ class DispatchAutomaton:
         return best
     
     def step(self, robot_pos):
-
-        a, q_next = self.next_best_action_state(robot_pos)
+        self.a, q_next = self.next_best_action_state(robot_pos)
 
         # Transition in automaton
-        if self.dist(self.locs[a], robot_pos) <= self.goal_completion_threshold:
-            print(f"({self.q}, {a}) -> {q_next}")
+        if self.dist(self.locs[self.a], robot_pos) <= self.goal_completion_threshold:
+            print(f"({self.q}, {self.a}) -> {q_next}")
             self.q = q_next
 
+    def get_current_action_goal(self):
+        return self.locs[self.a]
 
 # Sample code to simulate stepping through automaton
 def main():
 
-    locs = {
-        "pA": (-10, 1),
-        "dA": (5, 5),
-        "pB": (8, 1),
-        "dB": (10, 5),
-    }
+    locs = [(-10, 1), (8, 1), (5, 5), (10, 5)] # pA, pB, dA, dB
 
-    dispatcher = DispatchAutomaton(locs, goal_completion_threshold=0.5)
+    pickup_locs = np.array([[-10, 1], [8, 1]], dtype=np.float64)
+    dropoff_locs = np.array([[5, 5], [10, 5]], dtype=np.float64)
+
+    # locs = {
+    #     "pA": (-10, 1),
+    #     "dA": (5, 5),
+    #     "pB": (8, 1),
+    #     "dB": (10, 5),
+    # }
+
+    dispatcher = DispatchAutomaton(pickup_locs, dropoff_locs, goal_completion_threshold=0.5)
 
     robot_pos = (0, 0)
 
