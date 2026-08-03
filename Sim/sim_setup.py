@@ -688,7 +688,7 @@ def fixed_sim_LTL_params(seed=None):
 
     grid_size = (5, 5)
 
-    num_locs = 2
+    num_locs = 3
 
     # This function will automatically use the seed defined above
     pts = random_unique_points_multi(min_dist=safe_radius, max_dist=0.3,

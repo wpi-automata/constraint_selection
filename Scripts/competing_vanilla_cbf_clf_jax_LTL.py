@@ -47,7 +47,7 @@ def sim(sim_params, case):
     )
 
     # Construct Automaton
-    dispatch_automaton = DispatchAutomaton(pickups, dropoffs, goal_completion_threshold=goal_completion_threshold)
+    dispatch_automaton = DispatchAutomaton(pickups, dropoffs, goal_completion_threshold=goal_completion_threshold, simplify_output=True)
     last_q = dispatch_automaton.init_state
 
     solver = OSQP()

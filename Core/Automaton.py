@@ -1,9 +1,10 @@
 import spot
 import string
 import numpy as np
+import re
 
 class DispatchAutomaton:
-    def __init__(self, pickup_locs, dropoff_locs, goal_completion_threshold):
+    def __init__(self, pickup_locs, dropoff_locs, goal_completion_threshold, simplify_output=False):
         """
         Creates an automaton that choses next location (pickup/dropoff).
 
@@ -31,11 +32,6 @@ class DispatchAutomaton:
         complete_all_dropoffs = "(" + " & ".join(f"F d{x}" for x in self.loc_labels) + ")"
         pickup_before_dropoff = " & ".join(f"(!d{x} U p{x})" for x in self.loc_labels)
 
-        no_simultaneous_next_flip = " & ".join(
-        f"G(!((!{a} & X{a}) & (!{b} & X{b})))"
-        for i, a in enumerate(self.actions)
-        for b in self.actions[i+1:])
-
         no_simultaneous_flip = " & ".join(
         f"G(!({a} & {b}))"
         for i, a in enumerate(self.actions)
@@ -47,8 +43,10 @@ class DispatchAutomaton:
 
         self.aut = spot.translate(formula_str, 'parity', 'deterministic')
 
-        # print(aut.to_str())
+        print(self.aut.to_str())
         dot = self.aut.to_str('dot')
+        if simplify_output:
+            dot = self.simplify_automaton_dot(dot)
         with open("aut.dot", "w") as f:
             f.write(dot) # visualize using: dot -Tpng -Gdpi=300 aut.dot -o aut.png
 
@@ -58,6 +56,36 @@ class DispatchAutomaton:
         self.accepting_states = [s for s in range(self.aut.num_states()) if self.aut.state_is_accepting(s)]
 
         print(f"Init State: {self.init_state} | Accepting States: {self.accepting_states}")
+    
+    def simplify_automaton_dot(self, dot):
+        """
+        Post-process DOT output from an automaton:
+        - Remove labels from self-loops
+        - Remove negated literals (!x) from non-self-loop labels
+        """
+
+        def simplify_label(label):
+            "Only keeps parts of this label that are not negated"
+            parts = [p.strip() for p in label.split('&')]
+            keep = [p for p in parts if not p.startswith('!')]
+            return ' & '.join(keep) if keep else "True"
+
+        def repl(match):
+            src = match.group(1)
+            dst = match.group(2)
+            label = match.group(3)
+
+            # Self-loop: remove label entirely
+            if src == dst:
+                return f'{src} -> {dst} [];'
+
+            # Non-self-loop: simplify label
+            new_label = simplify_label(label)
+            return f'{src} -> {dst} [label="{new_label}"];'
+
+        pattern = r'(\d+)\s*->\s*(\d+)\s*\[label="([^"]*)"\]'  # no semicolon
+
+        return re.sub(pattern, repl, dot)
 
     def find_valid_action_state_pairs(self):
         """
