@@ -478,7 +478,7 @@ def two_agent_dubins_sim_params():
     return sim_params
 
 def patrolling_dubins_sim_params():
-    dt = 0.1
+    dt = 0.01
     N = 500
     clf_slack_penalty = 10
     safe_radius = 0.5 # 0.1
@@ -500,7 +500,7 @@ def patrolling_dubins_sim_params():
     goal_completion_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([0.0, 0.0, 0.5, np.pi/2])
+    x_true = np.array([-2.0, -2.0, 0.5, np.pi/2])
     goal1 = np.array([0.0, 5.0])
     goal2 = np.array([6.0,  5.0])
     obstacle = np.array([3.0, 5.0, 0.5, np.pi])
@@ -539,9 +539,9 @@ def patrolling_dubins_sim_params():
 def fixed_sim_params():
     # --- Simulation parameters ---
     dt = 0.01
-    N = 2500
+    N = 5000
     clf_slack_penalty = 1e3
-    safe_radius = 0.6
+    safe_radius = 0.1
     clf_gain = 2.5
     cbf_gain = 10.0
     U_MAX = 2*jnp.array([0.1, 0.1])
@@ -551,18 +551,18 @@ def fixed_sim_params():
     dynamics = SimpleDynamics()
 
     # --- Thresholds ---
-    min_dwell_time_threshold = 8.0
+    min_dwell_time_threshold = 3.0
     last_switch_time = -min_dwell_time_threshold
     cbf_threshold = 0.5 # 0.00025
     clf_completion_threshold = 0.01 # When using CLF-value based goal completion
-    goal_completion_threshold = 0.25 # When using euclidean-based goal completion
+    goal_completion_threshold = 0.1 # When using euclidean-based goal completion
     similarity_angle_threshold = 0.1
 
     # --- Initial and environment states ---
-    x_true = np.array([0.0, 0.0]) 
-    obstacle = np.array([0.0, 1.0])
-    goal1 = np.array([0.0, 2.5])
-    goal2 = np.array([2.0, 2.5])
+    x_true = np.array([-2.0, 0.5]) 
+    obstacle = np.array([-1.0, 1.5])
+    goal1 = np.array([-0.5, 2.0])
+    goal2 = np.array([-2.0, 2.0])
     u_opt = np.zeros(2)
 
     # --- Wrap everything ---

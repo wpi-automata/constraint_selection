@@ -41,10 +41,14 @@ class ExperimentData:
     g_list: Optional[List] = None
     D_list: Optional[List] = None
 
-def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
+def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius,
+                    plot_ax=None):
 
     fig = plt.figure(figsize=(10, 10))
-    ax = plt.gca()   # single axes
+    if plot_ax is not None:
+        ax = plot_ax
+    else:
+        ax = plt.gca()   # single axes
     
     goal_colors = {1: "blue", 2: "green"}
 
@@ -79,7 +83,7 @@ def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
         x_seg = x[start_idx:end_idx + 1]
         y_seg = y[start_idx:end_idx + 1]
 
-        POINT_SPACING = 20 # How many points to skip in trajectory for plotting
+        POINT_SPACING = 40 # How many points to skip in trajectory for plotting
 
         # dynamic spacing (This ensures the quiver trajectory doesn't contain any missing elements (gaps))
         spacing = POINT_SPACING
@@ -101,17 +105,23 @@ def plot_trajectory(traj_array, goals, goal_switches, obstacle, safe_radius):
                 angles='xy', scale_units='xy',
                 scale=1.0, color=color,
                 #    width=0.01, headwidth=6, headlength=10, headaxislength=12,
-                width = 0.0025,
+                width = 2*0.0025,
                 label=f"Trajectory (Goal {goal_id})")
 
     # Plot safety information
     ax.scatter(obstacle[0], obstacle[1], c="r", marker="o", s=200, label="Obstacle")
-    circle = plt.Circle(obstacle, safe_radius, color="r", fill=False, linestyle="--")
+    circle = plt.Circle(obstacle, safe_radius, color="r", fill=False, linestyle="--", label="Safety Boundary")
     ax.add_patch(circle)
 
     # --- Clean legend to remove duplicates ---
     handles, labels = ax.get_legend_handles_labels()
     unique = dict(zip(labels, handles))
+
+    safety_handle = Line2D(
+            [], [], color="r", linestyle="--"
+        )
+    
+    unique["Safety Boundary"] = safety_handle
 
     # Move legend outside right edge
     ax.legend(
